@@ -1,129 +1,153 @@
-import { useEffect, useState } from "react";
-import {
-  ChecklistTemplateItem,
-  getChecklistTemplate,
-  saveChecklistTemplate
-} from "../../storage/checklistStore";
-import "./ChecklistEditor.css";
+import React, { useState, useEffect } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../../storage/db';
+import { TerminalButton } from '../ui/TerminalButton';
+import { TerminalInput } from '../ui/TerminalInput';
 
-const createId = () =>
-  `item-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+export const ChecklistEditor: React.FC = () => {
+  // 1. Data: Fetch all checklist items, sorted by order
+  const items = useLiveQuery(() => db.checklist.orderBy('order').toArray());
 
-export const ChecklistEditor = () => {
-  const [items, setItems] = useState<ChecklistTemplateItem[]>([]);
-  const [newItem, setNewItem] = useState("");
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  // 2. State: Local selection for the current trade session
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  
+  // 3. State: Edit Mode toggles the management UI
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [newItemText, setNewItemText] = useState('');
 
+  // 4. Effect: Seed default data if empty (First use experience)
   useEffect(() => {
-    let isMounted = true;
-
-    const load = async () => {
-      const template = await getChecklistTemplate();
-      if (isMounted) {
-        setItems(template);
+    const seedDefaults = async () => {
+      const count = await db.checklist.count();
+      if (count === 0) {
+        await db.checklist.bulkAdd([
+          { text: "HTF Trend Aligned", order: 0, isActive: true },
+          { text: "Key Level Sweep", order: 1, isActive: true },
+          { text: "Risk < 1% Account", order: 2, isActive: true },
+          { text: "No News Event", order: 3, isActive: true }
+        ]);
       }
     };
-
-    load();
-
-    return () => {
-      isMounted = false;
-    };
+    seedDefaults();
   }, []);
 
-  const handleAdd = () => {
-    if (!newItem.trim()) {
-      return;
-    }
-    setItems((prev) => [...prev, { id: createId(), text: newItem.trim() }]);
-    setNewItem("");
+  // Handlers
+  const toggleSelection = (id: number) => {
+    if (isEditMode) return; // Prevent toggling while editing
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
   };
 
-  const handleRemove = (id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const handleMove = (index: number, direction: "up" | "down") => {
-    setItems((prev) => {
-      const next = [...prev];
-      const target = direction === "up" ? index - 1 : index + 1;
-      if (target < 0 || target >= next.length) {
-        return prev;
-      }
-      const [removed] = next.splice(index, 1);
-      next.splice(target, 0, removed);
-      return next;
+  const addItem = async () => {
+    if (!newItemText.trim()) return;
+    const currentMaxOrder = items && items.length > 0 ? items[items.length - 1].order : 0;
+    await db.checklist.add({
+      text: newItemText,
+      order: currentMaxOrder + 1,
+      isActive: true
     });
+    setNewItemText('');
   };
 
-  const handleItemChange = (id: string, value: string) => {
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, text: value } : item))
-    );
+  const deleteItem = async (id: number) => {
+    await db.checklist.delete(id);
   };
 
-  const handleSave = async () => {
-    setIsSaving(true);
-    setStatusMessage(null);
-    try {
-      await saveChecklistTemplate(items.filter((item) => item.text.trim()));
-      setStatusMessage("Checklist template saved.");
-    } catch {
-      setStatusMessage("Unable to save checklist template.");
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const allSelected = items && items.length > 0 && items.every(i => i.id && selectedIds.has(i.id));
 
   return (
-    <section className="checklist-editor">
-      <header>
-        <h3>Checklist Template</h3>
-        <p>Manage the reusable checklist items for new reflections.</p>
-      </header>
+    <div className="flex flex-col gap-4 p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+      {/* Header Bar */}
+      <div className="flex justify-between items-center border-b border-[var(--border-subtle)] pb-2">
+        <h3 className="text-sm font-bold text-[var(--text-secondary)] uppercase tracking-widest font-inter">
+          Pre-Trade Checklist
+        </h3>
+        <div className="flex gap-2 items-center">
+          {!isEditMode && (
+             <span className="text-xs font-mono-terminal text-[var(--text-muted)]">
+               {selectedIds.size}/{items?.length || 0} READY
+             </span>
+          )}
+          <button 
+            onClick={() => setIsEditMode(!isEditMode)}
+            className="text-[10px] font-mono-terminal text-[var(--accent-primary)] hover:underline uppercase"
+          >
+            {isEditMode ? '[DONE]' : '[EDIT]'}
+          </button>
+        </div>
+      </div>
 
-      <div className="checklist-editor__list">
-        {items.map((item, index) => (
-          <div key={item.id} className="checklist-editor__item">
-            <input
-              type="text"
-              value={item.text}
-              onChange={(event) => handleItemChange(item.id, event.target.value)}
-            />
-            <div className="checklist-editor__actions">
-              <button type="button" onClick={() => handleMove(index, "up")}>
-                Up
-              </button>
-              <button type="button" onClick={() => handleMove(index, "down")}>
-                Down
-              </button>
-              <button type="button" onClick={() => handleRemove(item.id)}>
-                Remove
-              </button>
+      {/* Main Content Area */}
+      <div className="flex flex-col gap-3">
+        
+        {/* EXECUTION MODE: Grid of buttons */}
+        {!isEditMode && (
+          <div className="grid grid-cols-2 gap-2">
+            {items?.map((item) => {
+              const isSelected = item.id && selectedIds.has(item.id);
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => item.id && toggleSelection(item.id)}
+                  className={`
+                    px-3 py-3 text-xs font-medium text-left transition-all duration-200 border relative overflow-hidden
+                    ${isSelected 
+                      ? 'border-[var(--accent-primary)] text-[var(--text-primary)] bg-[var(--accent-glow)] shadow-[0_0_15px_rgba(217,119,6,0.1)]' 
+                      : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:border-[var(--text-secondary)]'}
+                  `}
+                >
+                  {/* Glowing Indicator Line on Left */}
+                  {isSelected && (
+                    <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)]" />
+                  )}
+                  <span className={isSelected ? 'ml-1' : ''}>{item.text}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* EDIT MODE: List with Delete + Add Input */}
+        {isEditMode && (
+          <div className="flex flex-col gap-2 animate-in fade-in duration-200">
+            {items?.map((item) => (
+              <div key={item.id} className="flex justify-between items-center p-2 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)]">
+                <span className="text-xs font-mono-terminal text-[var(--text-primary)]">{item.text}</span>
+                <TerminalButton 
+                  variant="danger" 
+                  size="sm" 
+                  onClick={() => item.id && deleteItem(item.id)}
+                >
+                  DEL
+                </TerminalButton>
+              </div>
+            ))}
+            
+            <div className="flex gap-2 mt-2 pt-2 border-t border-[var(--border-subtle)]">
+              <TerminalInput
+                placeholder="New checklist item..."
+                value={newItemText}
+                onChange={(e) => setNewItemText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addItem()}
+              />
+              <TerminalButton onClick={addItem} size="md">
+                ADD
+              </TerminalButton>
             </div>
           </div>
-        ))}
+        )}
       </div>
 
-      <div className="checklist-editor__new">
-        <input
-          type="text"
-          value={newItem}
-          placeholder="Add checklist item"
-          onChange={(event) => setNewItem(event.target.value)}
-        />
-        <button type="button" onClick={handleAdd}>
-          Add
-        </button>
-      </div>
-
-      <footer className="checklist-editor__footer">
-        <button type="button" onClick={handleSave} disabled={isSaving}>
-          {isSaving ? "Saving..." : "Save template"}
-        </button>
-        {statusMessage ? <span>{statusMessage}</span> : null}
-      </footer>
-    </section>
+      {/* Footer: System Status */}
+      {!isEditMode && allSelected && items && items.length > 0 && (
+        <div className="mt-1 text-center">
+          <span className="text-xs font-mono-terminal text-[var(--success-green)] animate-pulse bg-[rgba(16,185,129,0.1)] px-2 py-1 border border-[var(--success-green)]">
+             SYSTEM READY FOR EXECUTION 
+          </span>
+        </div>
+      )}
+    </div>
   );
 };

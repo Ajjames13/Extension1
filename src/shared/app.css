@@ -1,137 +1,53 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
+
 :root {
-  font-family: "Inter", system-ui, -apple-system, sans-serif;
-
-  /* --- Dark Finance Palette --- */
+  /* "Resolve" Palette - Disciplined & Dark */
+  --bg-gunmetal: #121417;     /* Main background - Deepest */
+  --bg-surface: #1e2229;      /* Panels/Cards */
+  --bg-surface-hover: #262b33;
   
-  /* Backgrounds */
-  --bg-body: #020617;       /* Deepest Slate/Black */
-  --bg-card: #0f172a;       /* Card Surface */
-  --bg-input: #1e293b;      /* Input Fields */
-  --bg-hover: #334155;      /* Hover State */
+  --text-primary: #e2e8f0;    /* High contrast for readability */
+  --text-secondary: #94a3b8;  /* Muted metadata */
+  --text-muted: #64748b;      /* Disabled/Placeholder */
 
-  /* Text */
-  --text-main: #f8fafc;     /* Bright White */
-  --text-muted: #94a3b8;    /* Muted Slate */
-  --text-inverse: #020617;  /* Dark Text for bright buttons */
+  /* The Accent - Muted Brass/Amber (Replacing the Blue) */
+  --accent-primary: #d97706;  
+  --accent-glow: rgba(217, 119, 6, 0.15);
+  --accent-border: #b45309;
 
-  /* Borders & Dividers */
-  --border-color: #1e293b;
-  --border-focus: #3b82f6;
-
-  /* Accents */
-  --accent-primary: #3b82f6; /* Finance Blue */
-  --accent-success: #10b981; /* Profit Green */
-  --accent-danger: #ef4444;  /* Loss Red */
-  --accent-warning: #f59e0b; /* Warning Orange */
+  /* Functional Indicators */
+  --success-green: #10b981;
+  --danger-red: #ef4444;
+  --border-subtle: #2d3748;
 }
 
-/* Global Reset & Body Fixes */
 body {
+  background-color: var(--bg-gunmetal);
+  color: var(--text-primary);
+  font-family: 'Inter', sans-serif; /* Clean, objective UI font */
   margin: 0;
-  padding: 0;
-  /* Crucial: Hardcode dimensions so Chrome popup doesn't collapse */
-  width: 800px;
-  height: 600px;
-  min-width: 800px;
-  min-height: 600px;
-  
-  background-color: var(--bg-body);
-  color: var(--text-main);
-  overflow-x: hidden; /* Prevent horizontal scroll */
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Typography */
-h1, h2, h3, h4, h5, h6 {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-main);
+/* Utility: The "High Frequency Terminal" Font */
+.font-mono-terminal {
+  font-family: 'IBM Plex Mono', monospace;
+  letter-spacing: -0.5px; /* Denser, cohesive look */
+  font-feature-settings: "tnum" on; /* Tabular numbers for vertical alignment */
 }
 
-p, label, span {
-  color: var(--text-muted);
-}
-
-/* Global Form Elements */
-input, select, textarea {
-  background-color: var(--bg-input);
-  color: var(--text-main);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 8px 12px;
-  font-size: 14px;
-  outline: none;
-  transition: border-color 0.2s;
-}
-
-input:focus, select:focus, textarea:focus {
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-}
-
-/* Scrollbar Styling */
+/* Scrollbar Polish */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
-
 ::-webkit-scrollbar-track {
-  background: var(--bg-body); 
+  background: var(--bg-gunmetal);
 }
-
 ::-webkit-scrollbar-thumb {
-  background: var(--bg-hover); 
-  border-radius: 4px;
+  background: var(--border-subtle);
+  border-radius: 3px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted); 
-}
-
-/* App Container (Flex Column) */
-#root {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-/* Utility: Layout Grid Wrapper for Main Content */
-.main-layout {
-  flex: 1;
-  padding: 16px;
-  overflow-y: auto;
-}
-
-/* Utility: Buttons */
-button {
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  border-radius: 6px;
-  border: none;
-  transition: opacity 0.2s, background-color 0.2s;
-}
-
-.btn-primary {
-  background-color: var(--accent-primary);
-  color: white;
-  padding: 8px 16px;
-}
-
-.btn-primary:hover {
-  opacity: 0.9;
-}
-
-.btn-danger {
-  background-color: var(--accent-danger);
-  color: white;
-}
-
-.btn-secondary {
-  background-color: var(--bg-hover);
-  color: var(--text-main);
-  padding: 8px 16px;
-}
-
-.btn-secondary:hover {
-  background-color: var(--border-color);
+  background: var(--text-muted);
 }
