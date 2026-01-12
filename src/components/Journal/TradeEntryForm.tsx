@@ -363,7 +363,11 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     } else if (effectiveState === 'ARMING' || effectiveState === 'RECORDING') {
       // Cancel arming or stop recording
       setStatusMsg(effectiveState === 'ARMING' ? '>> ARMING CANCELED' : '>> STOPPING');
-      chrome.runtime.sendMessage({ type: 'CMD_STOP_TRADE' });
+      console.log('[RECORDER]', 'stop_command_sent', {
+        tradeId: currentTradeId,
+        state: effectiveState
+      });
+      chrome.runtime.sendMessage({ type: 'CMD_STOP_TRADE', tradeId: currentTradeId });
     }
   };
 

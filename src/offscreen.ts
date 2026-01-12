@@ -7,25 +7,42 @@ let recorder: MediaRecorder | null = null;
 let dataChunks: { data: Blob; timestamp: number }[] = [];
 let isRecording = false;
 let activeStream: MediaStream | null = null;
+let activeTradeId: string | null = null;
 
 const logRecorder = (event: string, detail?: Record<string, unknown>) => {
   console.log('[RECORDER]', JSON.stringify({ event, detail, at: new Date().toISOString() }));
 };
 
+logRecorder('offscreen_loaded');
+window.addEventListener('pagehide', () => {
+  logRecorder('offscreen_unloaded');
+});
+
 const sendStatus = (state: RecorderState, payload?: Record<string, unknown>) => {
   chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state, ...payload });
 };
 
-chrome.runtime.onMessage.addListener(async (message: any) => {
+chrome.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
   if (message.target !== 'offscreen') return;
 
-  switch (message.type) {
-    case 'START_RECORDING':
-      startRecording(message.streamId, message.tradeId);
-      break;
-    case 'STOP_RECORDING':
-      stopRecording(message.tradeId);
-      break;
+  if (message.type === 'STOP_RECORDING') {
+    logRecorder('stop_message_received', {
+      tradeId: message.tradeId,
+      isRecording,
+      recorderState: recorder?.state ?? 'none'
+    });
+    sendResponse({ ok: true, type: 'STOP_RECORDING' });
+    void stopRecording(message.tradeId, {
+      discard: Boolean(message.discard),
+      reason: message.reason
+    });
+    return;
+  }
+
+  if (message.type === 'START_RECORDING') {
+    sendResponse({ ok: true, type: 'START_RECORDING' });
+    void startRecording(message.streamId, message.tradeId);
+    return;
   }
 });
 
@@ -42,6 +59,7 @@ async function startRecording(streamId: string, tradeId: string) {
   
   const statusEl = document.getElementById('status');
   if (statusEl) statusEl.innerText = 'RECORDING...';
+  activeTradeId = tradeId;
 
   try {
     logRecorder('stream_request', { tradeId });
@@ -56,6 +74,13 @@ async function startRecording(streamId: string, tradeId: string) {
     });
 
     activeStream = stream;
+    activeStream.getTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        if (!isRecording) return;
+        logRecorder('track_ended', { tradeId });
+        void stopRecording(tradeId, { discard: true, reason: 'track_ended' });
+      });
+    });
     logRecorder('stream_obtained', { tradeId });
     const mimeType = selectRecorderMimeType();
     logRecorder('mime_selected', { tradeId, mimeType: mimeType ?? 'default' });
@@ -89,9 +114,14 @@ async function startRecording(streamId: string, tradeId: string) {
   }
 }
 
-async function stopRecording(tradeId: string) {
+async function stopRecording(tradeId: string, options?: { discard?: boolean; reason?: string }) {
+  const discard = options?.discard ?? false;
+  const reason = options?.reason;
   if (!recorder && !activeStream) {
-    logRecorder('stop_ignored', { reason: 'no_recorder', tradeId });
+    logRecorder('stop_ignored', { reason: 'no_recorder', tradeId, discard, detail: reason });
+    if (discard) {
+      sendStatus('IDLE', { tradeId, reason: reason ?? 'discarded' });
+    }
     return;
   }
 
@@ -133,11 +163,29 @@ async function stopRecording(tradeId: string) {
   });
 
   await stopped;
+  logRecorder('recorder_stopped', {
+    tradeId,
+    recorderState: recorder?.state ?? 'none',
+    hasStream: Boolean(activeStream)
+  });
   if (activeStream) {
+    logRecorder('stream_tracks_stop', {
+      tradeId,
+      trackCount: activeStream.getTracks().length
+    });
     activeStream.getTracks().forEach((t) => t.stop());
   }
   activeStream = null;
   isRecording = false;
+  activeTradeId = null;
+
+  if (discard) {
+    dataChunks = [];
+    if (statusEl) statusEl.innerText = 'IDLE';
+    sendStatus('IDLE', { tradeId, reason: reason ?? 'discarded' });
+    logRecorder('recording_discarded', { tradeId, reason });
+    return;
+  }
 
   const stopTime = Date.now();
   const cutoffTime = stopTime - 2000;
