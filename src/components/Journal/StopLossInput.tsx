@@ -6,13 +6,15 @@ interface StopLossInputProps {
   reason: string;
   onPriceChange: (val: number | '') => void;
   onReasonChange: (val: string) => void;
+  disabled?: boolean;
 }
 
 export const StopLossInput: React.FC<StopLossInputProps> = ({ 
   price, 
   reason, 
   onPriceChange, 
-  onReasonChange 
+  onReasonChange,
+  disabled
 }) => {
   return (
     <div className="flex gap-4 w-full">
@@ -23,14 +25,16 @@ export const StopLossInput: React.FC<StopLossInputProps> = ({
           value={price}
           onChange={(e) => onPriceChange(e.target.valueAsNumber || '')}
           placeholder="0.00"
+          disabled={disabled}
         />
       </div>
       <div className="w-2/3">
         <TerminalInput
-          label="Reason (Required)"
+          label="Stop Reason"
           value={reason}
           onChange={(e) => onReasonChange(e.target.value)}
           placeholder="e.g. Under key swing low"
+          disabled={disabled}
         />
       </div>
     </div>

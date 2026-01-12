@@ -3,9 +3,10 @@ import React from 'react';
 interface ConfidenceSelectorProps {
   value: number;
   onChange: (val: number) => void;
+  disabled?: boolean;
 }
 
-export const ConfidenceSelector: React.FC<ConfidenceSelectorProps> = ({ value, onChange }) => {
+export const ConfidenceSelector: React.FC<ConfidenceSelectorProps> = ({ value, onChange, disabled }) => {
   // Dynamic color calculation for the gradient
   // 1 = Red (Hue 0), 10 = Green (Hue 120 approx)
   const getBoxColor = (index: number) => {
@@ -30,7 +31,8 @@ export const ConfidenceSelector: React.FC<ConfidenceSelectorProps> = ({ value, o
           return (
             <button
               key={num}
-              onClick={() => onChange(num)}
+              onClick={() => !disabled && onChange(num)}
+              disabled={disabled}
               style={bgStyle}
               className={`
                 flex-1 
@@ -40,6 +42,7 @@ export const ConfidenceSelector: React.FC<ConfidenceSelectorProps> = ({ value, o
                 border border-[var(--border-subtle)]
                 hover:border-[var(--text-secondary)]
                 ${isSelected ? 'text-black scale-105 shadow-md z-10' : 'text-[var(--text-muted)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]'}
+                ${disabled ? 'opacity-60 cursor-not-allowed hover:border-[var(--border-subtle)]' : ''}
               `}
             >
               {num}

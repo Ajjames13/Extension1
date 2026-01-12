@@ -4,7 +4,11 @@ import { db } from '../../storage/db';
 import { TerminalButton } from '../ui/TerminalButton';
 import { TerminalInput } from '../ui/TerminalInput';
 
-export const ChecklistEditor: React.FC = () => {
+interface ChecklistEditorProps {
+  allowEdit?: boolean;
+}
+
+export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = true }) => {
   // 1. Data: Fetch all checklist items, sorted by order
   const items = useLiveQuery(() => db.checklist.orderBy('order').toArray());
 
@@ -14,6 +18,7 @@ export const ChecklistEditor: React.FC = () => {
   // 3. State: Edit Mode toggles the management UI
   const [isEditMode, setIsEditMode] = useState(false);
   const [newItemText, setNewItemText] = useState('');
+  const isEditing = allowEdit && isEditMode;
 
   // 4. Effect: Seed default data if empty (First use experience)
   useEffect(() => {
@@ -33,7 +38,7 @@ export const ChecklistEditor: React.FC = () => {
 
   // Handlers
   const toggleSelection = (id: number) => {
-    if (isEditMode) return; // Prevent toggling while editing
+    if (isEditing) return; // Prevent toggling while editing
     const next = new Set(selectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -65,17 +70,19 @@ export const ChecklistEditor: React.FC = () => {
           Pre-Trade Checklist
         </h3>
         <div className="flex gap-2 items-center">
-          {!isEditMode && (
+          {!isEditing && (
              <span className="text-xs font-mono-terminal text-[var(--text-muted)]">
                {selectedIds.size}/{items?.length || 0} READY
              </span>
           )}
-          <button 
-            onClick={() => setIsEditMode(!isEditMode)}
-            className="text-[10px] font-mono-terminal text-[var(--accent-primary)] hover:underline uppercase"
-          >
-            {isEditMode ? '[DONE]' : '[EDIT]'}
-          </button>
+          {allowEdit && (
+            <button 
+              onClick={() => setIsEditMode(!isEditMode)}
+              className="text-[10px] font-mono-terminal text-[var(--accent-primary)] hover:underline uppercase"
+            >
+              {isEditMode ? '[DONE]' : '[EDIT]'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -83,7 +90,7 @@ export const ChecklistEditor: React.FC = () => {
       <div className="flex flex-col gap-3">
         
         {/* EXECUTION MODE: Grid of buttons */}
-        {!isEditMode && (
+        {!isEditing && (
           <div className="grid grid-cols-2 gap-2">
             {items?.map((item) => {
               const isSelected = item.id && selectedIds.has(item.id);
@@ -92,7 +99,7 @@ export const ChecklistEditor: React.FC = () => {
                   key={item.id}
                   onClick={() => item.id && toggleSelection(item.id)}
                   className={`
-                    px-3 py-3 text-xs font-medium text-left transition-all duration-200 border relative overflow-hidden
+                    px-3 py-3 text-xs font-medium text-left transition-all duration-200 border relative overflow-hidden bg-[var(--bg-surface)]
                     ${isSelected 
                       ? 'border-[var(--accent-primary)] text-[var(--text-primary)] bg-[var(--accent-glow)] shadow-[0_0_15px_rgba(217,119,6,0.1)]' 
                       : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:border-[var(--text-secondary)]'}
@@ -110,7 +117,7 @@ export const ChecklistEditor: React.FC = () => {
         )}
 
         {/* EDIT MODE: List with Delete + Add Input */}
-        {isEditMode && (
+        {isEditing && (
           <div className="flex flex-col gap-2 animate-in fade-in duration-200">
             {items?.map((item) => (
               <div key={item.id} className="flex justify-between items-center p-2 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)]">
@@ -141,7 +148,7 @@ export const ChecklistEditor: React.FC = () => {
       </div>
 
       {/* Footer: System Status */}
-      {!isEditMode && allSelected && items && items.length > 0 && (
+      {!isEditing && allSelected && items && items.length > 0 && (
         <div className="mt-1 text-center">
           <span className="text-xs font-mono-terminal text-[var(--success-green)] animate-pulse bg-[rgba(16,185,129,0.1)] px-2 py-1 border border-[var(--success-green)]">
              SYSTEM READY FOR EXECUTION 

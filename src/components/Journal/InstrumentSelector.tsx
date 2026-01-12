@@ -6,12 +6,19 @@ import { FUTURES_INFO } from '../../shared/futuresinfo';
 interface InstrumentSelectorProps {
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }
 
-export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, onChange }) => {
+export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, onChange, disabled }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [filtered, setFiltered] = useState<any[]>([]);
   const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (disabled) {
+      setIsOpen(false);
+    }
+  }, [disabled]);
 
   // Convert the Record object to an Array for filtering
   const allContracts = React.useMemo(() => Object.values(FUTURES_INFO), []);
@@ -28,6 +35,7 @@ export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, o
   }, [wrapperRef]);
 
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (disabled) return;
     const text = e.target.value.toUpperCase();
     
     // 1. Update parent immediately (No friction - allows custom values)
@@ -46,6 +54,7 @@ export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, o
   };
 
   const handleSelect = (symbol: string) => {
+    if (disabled) return;
     onChange(symbol);
     setIsOpen(false);
   };
@@ -56,12 +65,13 @@ export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, o
         label="INSTRUMENT"
         value={value}
         onChange={handleInput}
-        onFocus={() => value && setIsOpen(true)}
+        onFocus={() => !disabled && value && setIsOpen(true)}
         placeholder="e.g. NQ"
         className="uppercase" // Force visual uppercase
+        disabled={disabled}
       />
       
-      {isOpen && (
+      {isOpen && !disabled && (
         <ul className="absolute left-0 right-0 mt-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-h-48 overflow-y-auto shadow-2xl scrollbar-thin">
           {filtered.map((contract) => (
             <li

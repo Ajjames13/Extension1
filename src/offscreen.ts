@@ -45,6 +45,7 @@ async function startRecording(streamId: string, tradeId: string) {
 
     recorder.start(500); 
     isRecording = true;
+    chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'RECORDING' });
 
   } catch (err) {
     console.error('>> RECORDER ERROR:', err);
@@ -91,6 +92,7 @@ async function stopRecording(tradeId: string) {
 
     if (statusEl) statusEl.innerText = 'SAVED';
     chrome.runtime.sendMessage({ type: 'RECORDING_SAVED', clipId });
+    chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'IDLE' });
 
   } catch (e) {
     console.error(e);

@@ -54,6 +54,37 @@
   gap: 12px;
 }
 
+.settings-page__row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.settings-page__field {
+  display: grid;
+  gap: 6px;
+}
+
+.settings-page__field label {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.settings-page__field input,
+.settings-page__field select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-main);
+}
+
+.settings-page__field select {
+  appearance: none;
+}
+
 .settings-page__question {
   display: grid;
   gap: 8px;

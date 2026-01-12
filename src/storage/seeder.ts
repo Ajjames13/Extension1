@@ -1,6 +1,14 @@
 import { db } from './db';
+import { settingsStore } from './settingsStore';
 
 export const seedDatabase = async () => {
+  try {
+    await db.open();
+  } catch (error) {
+    console.error(">> TERMINAL: DB open failed. Aborting without deleting data.", error);
+    throw error;
+  }
+
   // 1. Seed Checklist if empty
   const checklistCount = await db.checklist.count();
   if (checklistCount === 0) {
@@ -14,21 +22,7 @@ export const seedDatabase = async () => {
   }
 
   // 2. Seed Settings if empty
-  const settings = await db.settings.get('global');
-  if (!settings) {
-    console.log(">> TERMINAL: Initializing User Settings...");
-    // The store handles this lazy-loading, but we can force it here
-    await db.settings.put({
-      id: 'global',
-      defaultTrimStartMs: 0,
-      defaultTrimEndMs: 2000,
-      defaultTargetDurationSec: 60,
-      autoBlurUrlBar: true,
-      autoBlurTaskbar: false,
-      lastExportPreset: '9:16',
-      themeColor: 'resolve-amber'
-    });
-  }
+  await settingsStore.getSettings();
   
   console.log(">> TERMINAL: Database Integrity Check Passed.");
 };

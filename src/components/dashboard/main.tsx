@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
-import { DashboardLayout } from '../components/Dashboard/DashboardLayout';
-import { seedDatabase } from '../storage/seeder';
-import '../shared/app.css'; // Global "Resolve" Design System
+import { DashboardLayout } from './DashboardLayout';
+import { seedDatabase } from '../../storage/seeder';
+import '../../shared/app.css'; // Global "Resolve" Design System
 
 const Root: React.FC = () => {
   useEffect(() => {

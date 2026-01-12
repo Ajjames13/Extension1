@@ -19,19 +19,39 @@ const DEFAULT_SETTINGS: UserSettings = {
   themeColor: 'resolve-amber'
 };
 
+const SETTINGS_KEY = "global";
+
+const parseSettings = (value?: string | null): UserSettings => {
+  if (!value) {
+    return DEFAULT_SETTINGS;
+  }
+
+  try {
+    const parsed = JSON.parse(value) as Partial<UserSettings>;
+    return { ...DEFAULT_SETTINGS, ...parsed, id: SETTINGS_KEY };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+};
+
 export class SettingsStore {
   
   /**
    * loads settings, or seeds default if missing
    */
   async getSettings(): Promise<UserSettings> {
-    const existing = await db.settings.get('global');
+    const existing = await db.settings.get(SETTINGS_KEY);
     if (existing) {
-      return { ...DEFAULT_SETTINGS, ...existing }; // Merge in case of new fields
+      return parseSettings(existing.value);
     }
     
     // Seed defaults
-    await db.settings.add(DEFAULT_SETTINGS);
+    const updatedAt = new Date().toISOString();
+    await db.settings.put({
+      key: SETTINGS_KEY,
+      value: JSON.stringify(DEFAULT_SETTINGS),
+      updatedAt
+    });
     return DEFAULT_SETTINGS;
   }
 
@@ -41,7 +61,12 @@ export class SettingsStore {
   async updateSettings(changes: Partial<UserSettings>) {
     const current = await this.getSettings();
     const updated = { ...current, ...changes };
-    await db.settings.put(updated);
+    const updatedAt = new Date().toISOString();
+    await db.settings.put({
+      key: SETTINGS_KEY,
+      value: JSON.stringify(updated),
+      updatedAt
+    });
     return updated;
   }
 }

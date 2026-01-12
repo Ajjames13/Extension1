@@ -1,0 +1,34 @@
+#trader-terminal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(18, 20, 23, 0.85); /* Gunmetal opacity */
+  backdrop-filter: blur(8px);
+  z-index: 2147483647; /* Max Z-index */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none; /* Let clicks pass through if needed, though usually blocking is good */
+}
+
+.tt-count-wrap {
+  text-align: center;
+  font-family: 'Courier New', monospace; /* Fallback if Plex Mono not loaded on page */
+  color: #d97706; /* Amber */
+}
+
+.tt-label {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 8px;
+  margin-bottom: 20px;
+  text-transform: uppercase;
+  text-shadow: 0 0 20px rgba(217, 119, 6, 0.4);
+}
+
+#tt-timer {
+  font-size: 160px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 40px rgba(217, 119, 6, 0.6);
+}

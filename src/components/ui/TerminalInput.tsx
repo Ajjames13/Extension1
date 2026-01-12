@@ -25,6 +25,8 @@ export const TerminalInput: React.FC<TerminalInputProps> = ({ label, className, 
           placeholder-[var(--text-muted)]
           transition-colors
           w-full
+          disabled:opacity-60
+          disabled:cursor-not-allowed
           ${className || ''}
         `}
         autoComplete="off"

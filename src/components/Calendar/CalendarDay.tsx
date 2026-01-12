@@ -4,6 +4,7 @@ interface CalendarDayProps {
   day: number;
   pnl: number;
   tradesCount: number;
+  hasClip: boolean;
   isToday: boolean;
   onClick: () => void;
 }
@@ -12,6 +13,7 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
   day, 
   pnl, 
   tradesCount, 
+  hasClip,
   isToday, 
   onClick 
 }) => {
@@ -21,7 +23,7 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
     <div 
       onClick={onClick}
       className={`
-        relative h-28 border border-[var(--border-subtle)] p-2 flex flex-col justify-between cursor-pointer transition-all group
+        relative h-full min-h-[120px] border border-[var(--border-subtle)] p-2 flex flex-col justify-between cursor-pointer transition-all group
         hover:bg-[var(--bg-surface-hover)] hover:border-[var(--text-secondary)]
         ${isToday ? 'bg-[rgba(217,119,6,0.05)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)]'}
       `}
@@ -31,6 +33,9 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
         <span className={`text-xs font-mono-terminal ${isToday ? 'text-[var(--accent-primary)] font-bold' : 'text-[var(--text-muted)]'}`}>
           {day}
         </span>
+        {hasClip && (
+          <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)]" />
+        )}
       </div>
 
       {/* Stats Content */}

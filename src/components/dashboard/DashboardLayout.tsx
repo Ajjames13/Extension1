@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { MonthView } from '../Calendar/MonthView';
-import { ChecklistEditor } from '../ChecklistEditor/ChecklistEditor'; // Reusing for settings/admin view
+import { SettingsPage } from '../SettingsPage/SettingsPage';
 
 type ViewState = 'JOURNAL' | 'SETTINGS';
 
@@ -24,14 +24,14 @@ export const DashboardLayout: React.FC = () => {
         <nav className="flex-1 p-4 flex flex-col gap-2">
           <button 
             onClick={() => setCurrentView('JOURNAL')}
-            className={`w-full text-left px-4 py-3 text-sm font-medium transition-all ${currentView === 'JOURNAL' ? 'bg-[var(--accent-glow)] text-[var(--accent-primary)] border-r-2 border-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+            className={`w-full text-left px-4 py-3 text-sm font-medium transition-all bg-transparent ${currentView === 'JOURNAL' ? 'bg-[var(--accent-glow)] text-[var(--accent-primary)] border-r-2 border-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'}`}
           >
             CALENDAR / PnL
           </button>
           
           <button 
             onClick={() => setCurrentView('SETTINGS')}
-            className={`w-full text-left px-4 py-3 text-sm font-medium transition-all ${currentView === 'SETTINGS' ? 'bg-[var(--accent-glow)] text-[var(--accent-primary)] border-r-2 border-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+            className={`w-full text-left px-4 py-3 text-sm font-medium transition-all bg-transparent ${currentView === 'SETTINGS' ? 'bg-[var(--accent-glow)] text-[var(--accent-primary)] border-r-2 border-[var(--accent-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'}`}
           >
             SETTINGS & CONFIG
           </button>
@@ -47,36 +47,19 @@ export const DashboardLayout: React.FC = () => {
       </div>
 
       {/* 2. MAIN CONTENT AREA */}
-      <div className="flex-1 p-8 overflow-hidden flex flex-col">
+      <div className="flex-1 p-8 overflow-hidden flex flex-col min-h-0">
         
         {currentView === 'JOURNAL' && (
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto min-h-0">
              <MonthView />
           </div>
         )}
 
         {currentView === 'SETTINGS' && (
-          <div className="max-w-2xl animate-in fade-in slide-in-from-left-2 duration-300">
-             <h2 className="text-xl font-bold mb-6 text-[var(--text-primary)] uppercase tracking-widest">
-               System Configuration
-             </h2>
-             
-             {/* Example Setting: Checklist Config */}
-             <div className="mb-8">
-               <h3 className="text-sm font-bold text-[var(--text-secondary)] mb-4 uppercase">
-                  Execution Checklist Defaults
-               </h3>
-               <ChecklistEditor />
-             </div>
-
-             {/* Placeholder for future Recorder settings */}
-             <div className="p-4 border border-[var(--border-subtle)] bg-[var(--bg-surface)] opacity-50">
-               <h3 className="text-sm font-bold text-[var(--text-muted)] mb-2">RECORDER DEFAULTS (PHASE 4)</h3>
-               <div className="grid grid-cols-2 gap-4 text-xs font-mono-terminal text-[var(--text-muted)]">
-                 <div>Target Duration: 60s</div>
-                 <div>Auto-Trim: 2000ms</div>
-               </div>
-             </div>
+          <div className="flex-1 overflow-y-auto animate-in fade-in slide-in-from-left-2 duration-300">
+            <div className="max-w-4xl">
+              <SettingsPage />
+            </div>
           </div>
         )}
 

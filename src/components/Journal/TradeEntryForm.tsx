@@ -5,6 +5,7 @@ import { StopLossInput } from './StopLossInput';
 import { ConfidenceSelector } from './ConfidenceSelector';
 import { TerminalInput } from '../ui/TerminalInput';
 import { TerminalButton } from '../ui/TerminalButton';
+import { FUTURES_INFO } from '../../shared/futuresinfo';
 
 export const TradeEntryForm: React.FC = () => {
   // --- Form Data ---
@@ -12,10 +13,15 @@ export const TradeEntryForm: React.FC = () => {
   const [side, setSide] = useState<'Long' | 'Short'>('Long');
   const [setupTag, setSetupTag] = useState('');
   const [sessionLabel, setSessionLabel] = useState('');
+  const [entryPrice, setEntryPrice] = useState<number | ''>('');
   const [stopPrice, setStopPrice] = useState<number | ''>('');
   const [stopReason, setStopReason] = useState('');
   const [confidence, setConfidence] = useState(5);
+  const [exitPrice, setExitPrice] = useState<number | ''>('');
+  const [pnl, setPnl] = useState<number | ''>('');
+  const [winLoss, setWinLoss] = useState<'Win' | 'Loss' | 'Breakeven' | ''>('');
   const [notes, setNotes] = useState('');
+  const [isPnlManual, setIsPnlManual] = useState(false);
 
   // --- Recorder State ---
   const [recordingState, setRecordingState] = useState<'IDLE' | 'COUNTDOWN' | 'RECORDING'>('IDLE');
@@ -25,6 +31,20 @@ export const TradeEntryForm: React.FC = () => {
   // --- UI State ---
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const isRecordingActive = recordingState !== 'IDLE';
+  const [clipPreviewUrl, setClipPreviewUrl] = useState<string | null>(null);
+
+  const fetchRecorderState = () =>
+    new Promise<{ state?: 'IDLE' | 'COUNTDOWN' | 'RECORDING'; tradeId?: string | null } | null>((resolve) => {
+      chrome.runtime.sendMessage({ type: 'CMD_GET_RECORDER_STATE' }, (response) => {
+        const lastError = chrome.runtime.lastError;
+        if (lastError) {
+          resolve(null);
+          return;
+        }
+        resolve(response ?? null);
+      });
+    });
 
   // 1. Listen for Recorder Updates from Service Worker
   useEffect(() => {
@@ -37,50 +57,141 @@ export const TradeEntryForm: React.FC = () => {
         setRecordingState('IDLE');
         setStatusMsg('>> CLIP CAPTURED. READY TO COMMIT.');
       }
+      if (msg.type === 'RECORDER_ERROR') {
+        setRecordingState('IDLE');
+        const detail = msg.error ? ` ${msg.error}` : '';
+        setStatusMsg(`!! RECORDER ERROR.${detail}`);
+      }
     };
     chrome.runtime.onMessage.addListener(handleMessage);
     return () => chrome.runtime.onMessage.removeListener(handleMessage);
   }, []);
 
-  // 2. Toggle Recording
-  const handleRecordToggle = () => {
-    if (recordingState === 'IDLE') {
-      // Start
-      if (!instrument) {
-        setStatusMsg('!! SELECT INSTRUMENT BEFORE RECORDING !!');
-        return;
+  useEffect(() => {
+    let isMounted = true;
+    fetchRecorderState().then((response) => {
+      if (!isMounted || !response) return;
+      if (response.state) {
+        setRecordingState(response.state);
       }
-      setRecordingState('COUNTDOWN');
-      chrome.runtime.sendMessage({ 
-        type: 'CMD_START_TRADE', 
-        tradeId: currentTradeId 
+      if (response.state && response.state !== 'IDLE' && response.tradeId) {
+        setCurrentTradeId(response.tradeId);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!activeClipId) {
+      setClipPreviewUrl(null);
+      return;
+    }
+    db.clips.get(activeClipId).then((clip) => {
+      if (!isMounted || !clip) return;
+      const url = URL.createObjectURL(clip.blob);
+      setClipPreviewUrl(url);
+    });
+    return () => {
+      isMounted = false;
+      setClipPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
       });
-    } else if (recordingState === 'RECORDING') {
-      // Stop
+    };
+  }, [activeClipId]);
+
+  useEffect(() => {
+    if (isPnlManual) return;
+    if (!instrument || entryPrice === '' || exitPrice === '') {
+      setPnl('');
+      return;
+    }
+    const contract = FUTURES_INFO[instrument.toUpperCase()];
+    if (!contract) return;
+    const rawTicks = (exitPrice - entryPrice) / contract.tickSize;
+    const directionalTicks = side === 'Short' ? -rawTicks : rawTicks;
+    const calculated = directionalTicks * contract.tickValue;
+    setPnl(Number(calculated.toFixed(2)));
+  }, [instrument, entryPrice, exitPrice, side, isPnlManual]);
+
+  // 2. Toggle Recording
+  const handleRecordToggle = async () => {
+    const response = await fetchRecorderState();
+    const effectiveState = response?.state ?? recordingState;
+
+    if (effectiveState === 'IDLE') {
+      // Start
+      setStatusMsg('');
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const activeTab = tabs[0];
+        if (!activeTab?.id) {
+          setStatusMsg('!! NO ACTIVE TAB FOUND !!');
+          return;
+        }
+        chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (streamId: string) => {
+          const lastError = chrome.runtime.lastError;
+          if (lastError) {
+            setRecordingState('IDLE');
+            setStatusMsg(`!! CAPTURE ERROR: ${lastError.message.toUpperCase()} !!`);
+            return;
+          }
+          if (!streamId) {
+            setRecordingState('IDLE');
+            setStatusMsg('!! CAPTURE PERMISSION DENIED !!');
+            return;
+          }
+          setRecordingState('COUNTDOWN');
+          chrome.runtime.sendMessage({ 
+            type: 'CMD_START_TRADE', 
+            tradeId: currentTradeId,
+            streamId,
+            tabId: activeTab.id
+          });
+        });
+      });
+    } else {
+      // Stop or cancel countdown
       setRecordingState('IDLE'); // Optimistic update
+      setStatusMsg(effectiveState === 'COUNTDOWN' ? '>> COUNTDOWN CANCELED' : '>> RECORDING STOPPED');
       chrome.runtime.sendMessage({ type: 'CMD_STOP_TRADE' });
     }
   };
 
   // 3. Commit Trade to DB
   const handleSubmit = async () => {
-    if (!instrument || !stopReason) {
-      setStatusMsg('MISSING: INSTRUMENT OR STOP REASON');
-      return;
-    }
-
     setIsSubmitting(true);
     
     try {
+      const now = Date.now();
+      const resolvedEntry = entryPrice === '' ? undefined : entryPrice;
+      const resolvedExit = exitPrice === '' ? undefined : exitPrice;
+      const resolvedPnl = pnl === '' ? undefined : pnl;
+      const resolvedWinLoss =
+        winLoss ||
+        (resolvedPnl !== undefined
+          ? resolvedPnl > 0
+            ? 'Win'
+            : resolvedPnl < 0
+              ? 'Loss'
+              : 'Breakeven'
+          : undefined);
       const newTrade: Trade = {
         id: currentTradeId, // Use the ID we tracked for recording
-        createdAt: Date.now(),
-        instrument: instrument.toUpperCase(),
+        createdAt: now,
+        date: new Date(now).toISOString().slice(0, 10),
+        instrument: instrument ? instrument.toUpperCase() : '',
         side,
         setupTag: setupTag || 'Uncategorized',
         sessionLabel: sessionLabel || 'General',
+        entryPrice: resolvedEntry,
         stopLossPrice: stopPrice === '' ? undefined : stopPrice,
-        stopLossReason: stopReason,
+        stopLossReason: stopReason || undefined,
+        exitPrice: resolvedExit,
+        pnl: resolvedPnl,
+        winLoss: resolvedWinLoss,
         confidenceScore: confidence,
         notes,
         // Link the clip if we just recorded one, or if one was linked in background
@@ -94,10 +205,22 @@ export const TradeEntryForm: React.FC = () => {
       const nextId = crypto.randomUUID();
       setCurrentTradeId(nextId);
       setActiveClipId(null);
+      setClipPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       setInstrument('');
+      setSide('Long');
+      setSetupTag('');
+      setSessionLabel('');
+      setEntryPrice('');
       setStopPrice('');
       setStopReason('');
       setConfidence(5);
+      setExitPrice('');
+      setPnl('');
+      setWinLoss('');
+      setIsPnlManual(false);
       setNotes('');
       setStatusMsg('>> EXECUTION LOGGED');
       
@@ -133,33 +256,157 @@ export const TradeEntryForm: React.FC = () => {
           onClick={handleRecordToggle}
           className={`
             w-12 h-12 rounded-full flex items-center justify-center border-4 transition-all
+            bg-[var(--danger-red)] border-[var(--danger-red)]
             ${recordingState === 'RECORDING' 
-              ? 'bg-[var(--text-primary)] border-[var(--danger-red)]' 
-              : 'bg-[var(--danger-red)] border-[var(--bg-gunmetal)] hover:scale-105 shadow-lg'}
+              ? 'shadow-[0_0_16px_rgba(239,68,68,0.6)]' 
+              : 'hover:scale-105 shadow-[0_0_10px_rgba(239,68,68,0.35)]'}
           `}
         >
-          {recordingState === 'RECORDING' && <div className="w-4 h-4 bg-[var(--danger-red)] rounded-sm" />}
+          {recordingState === 'RECORDING' && <div className="w-4 h-4 bg-[var(--bg-gunmetal)] rounded-sm" />}
         </button>
       </div>
 
+      {recordingState !== 'IDLE' && (
+        <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+          RECORDING ACTIVE — FIELDS UNLOCK WHEN SAVED.
+        </div>
+      )}
+
+      {recordingState === 'IDLE' && activeClipId && (
+        <div className="text-[10px] font-mono-terminal text-[var(--success-green)]">
+          CLIP READY — COMPLETE DETAILS AND COMMIT.
+        </div>
+      )}
+
       {/* 2. INSTRUMENT & SIDE */}
       <div className="grid grid-cols-2 gap-4">
-        <InstrumentSelector value={instrument} onChange={setInstrument} />
-        <div className="flex items-end gap-1 h-full pb-[2px]">
-           <button onClick={() => setSide('Long')} className={`flex-1 py-2 text-xs font-bold border-b-2 transition-all ${side === 'Long' ? 'border-green-500 text-green-500 bg-green-500/10' : 'border-transparent text-[var(--text-muted)]'}`}>LONG</button>
-           <button onClick={() => setSide('Short')} className={`flex-1 py-2 text-xs font-bold border-b-2 transition-all ${side === 'Short' ? 'border-red-500 text-red-500 bg-red-500/10' : 'border-transparent text-[var(--text-muted)]'}`}>SHORT</button>
+        <InstrumentSelector value={instrument} onChange={setInstrument} disabled={isRecordingActive} />
+        <div className="flex items-end gap-2 h-full pb-[2px]">
+           <button
+             onClick={() => setSide('Long')}
+             disabled={isRecordingActive}
+             className={`flex-1 py-2 text-xs font-bold border transition-all ${side === 'Long' ? 'bg-green-600/20 text-green-300 border-green-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-green-500 hover:text-green-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+           >
+             LONG
+           </button>
+           <button
+             onClick={() => setSide('Short')}
+             disabled={isRecordingActive}
+             className={`flex-1 py-2 text-xs font-bold border transition-all ${side === 'Short' ? 'bg-red-600/20 text-red-300 border-red-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-red-500 hover:text-red-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+           >
+             SHORT
+           </button>
         </div>
       </div>
 
       {/* 3. RISK & STRATEGY */}
-      <TerminalInput label="SETUP / STRATEGY" value={setupTag} onChange={e => setSetupTag(e.target.value)} placeholder="e.g. 15m Sweep" />
-      <StopLossInput price={stopPrice} reason={stopReason} onPriceChange={setStopPrice} onReasonChange={setStopReason} />
+      <TerminalInput
+        label="SETUP / STRATEGY"
+        value={setupTag}
+        onChange={e => setSetupTag(e.target.value)}
+        placeholder="e.g. 15m Sweep"
+        disabled={isRecordingActive}
+      />
+      <TerminalInput
+        label="SESSION / CONTEXT"
+        value={sessionLabel}
+        onChange={e => setSessionLabel(e.target.value)}
+        placeholder="e.g. NY Open"
+        disabled={isRecordingActive}
+      />
+      <StopLossInput
+        price={stopPrice}
+        reason={stopReason}
+        onPriceChange={setStopPrice}
+        onReasonChange={setStopReason}
+        disabled={isRecordingActive}
+      />
       
       {/* 4. CONFIDENCE */}
-      <ConfidenceSelector value={confidence} onChange={setConfidence} />
+      <ConfidenceSelector value={confidence} onChange={setConfidence} disabled={isRecordingActive} />
+
+      {/* 5. OUTCOME */}
+      <div className="flex flex-col gap-2">
+        <div className="text-xs text-[var(--text-secondary)] font-mono-terminal uppercase tracking-wider">
+          Outcome
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <TerminalInput
+            label="Entry"
+            type="number"
+            value={entryPrice}
+            onChange={e => setEntryPrice(e.target.valueAsNumber || '')}
+            placeholder="0.00"
+            disabled={isRecordingActive}
+          />
+          <TerminalInput
+            label="Exit"
+            type="number"
+            value={exitPrice}
+            onChange={e => setExitPrice(e.target.valueAsNumber || '')}
+            placeholder="0.00"
+            disabled={isRecordingActive}
+          />
+          <TerminalInput
+            label="PnL"
+            type="number"
+            value={pnl}
+            onChange={e => {
+              const nextValue = e.target.valueAsNumber;
+              if (Number.isNaN(nextValue)) {
+                setIsPnlManual(false);
+                setPnl('');
+                return;
+              }
+              setIsPnlManual(true);
+              setPnl(nextValue);
+            }}
+            placeholder="0.00"
+            disabled={isRecordingActive}
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setWinLoss('Win')}
+            disabled={isRecordingActive}
+            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Win' ? 'bg-green-600 text-white border-green-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-green-500 hover:text-green-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+          >
+            WIN
+          </button>
+          <button
+            onClick={() => setWinLoss('Breakeven')}
+            disabled={isRecordingActive}
+            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Breakeven' ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-border)]' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+          >
+            BE
+          </button>
+          <button
+            onClick={() => setWinLoss('Loss')}
+            disabled={isRecordingActive}
+            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Loss' ? 'bg-red-600 text-white border-red-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-red-500 hover:text-red-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+          >
+            LOSS
+          </button>
+        </div>
+      </div>
 
       {/* 5. NOTES */}
-      <TerminalInput label="EXECUTION NOTES" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Context..." />
+      <TerminalInput
+        label="EXECUTION NOTES"
+        value={notes}
+        onChange={e => setNotes(e.target.value)}
+        placeholder="Context..."
+        disabled={isRecordingActive}
+      />
+
+      {clipPreviewUrl && (
+        <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+          <div className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-widest mb-2">
+            Clip Preview
+          </div>
+          <video src={clipPreviewUrl} controls className="w-full max-h-48" />
+        </div>
+      )}
 
       {/* 6. SUBMIT */}
       <TerminalButton 

@@ -2,8 +2,9 @@ import Dexie, { Table } from 'dexie';
 
 // --- 1. TRADES (Journaling Core) ---
 export interface Trade {
-  id?: string; // UUID
+  id: string; // UUID
   createdAt: number;
+  date: string;
   
   // Execution Data
   instrument: string;
@@ -71,6 +72,12 @@ export interface UserSettings {
   themeColor: string; // 'resolve-amber'
 }
 
+export interface Setting {
+  key: string;
+  value: string;
+  updatedAt: string;
+}
+
 // --- 4. CHECKLIST (Pre-Trade) ---
 export interface ChecklistItem {
   id?: number;
@@ -82,7 +89,7 @@ export interface ChecklistItem {
 export class TradeJournalDB extends Dexie {
   trades!: Table<Trade>;
   clips!: Table<Clip>;
-  settings!: Table<UserSettings>;
+  settings!: Table<Setting>;
   checklist!: Table<ChecklistItem>;
 
   constructor() {
@@ -93,6 +100,64 @@ export class TradeJournalDB extends Dexie {
       clips: 'id, tradeId, createdAt',
       settings: 'id',
       checklist: '++id, order'
+    });
+
+    this.version(3).stores({
+      trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore',
+      clips: 'id, tradeId, createdAt',
+      settings: 'id',
+      checklist: '++id, order'
+    }).upgrade(async (tx) => {
+      const tradesTable = tx.table('trades');
+      const trades = await tradesTable.toArray();
+      const updates = trades
+        .map((trade) => {
+          if (!trade.date && trade.createdAt) {
+            return tradesTable.update(trade.id, {
+              date: new Date(trade.createdAt).toISOString().slice(0, 10)
+            });
+          }
+          return undefined;
+        })
+        .filter(Boolean);
+      await Promise.all(updates);
+    });
+
+    this.version(4).stores({
+      trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore',
+      clips: 'id, tradeId, createdAt',
+      settings: 'key',
+      checklist: '++id, order'
+    }).upgrade(async (tx) => {
+      const settingsTable = tx.table('settings');
+      const existing = await settingsTable.toArray();
+      const migrated: Setting[] = [];
+
+      for (const setting of existing) {
+        const asRecord = setting as { key?: unknown; value?: unknown; updatedAt?: unknown; id?: unknown };
+        if (typeof asRecord.key === 'string') {
+          migrated.push({
+            key: asRecord.key,
+            value: typeof asRecord.value === 'string' ? asRecord.value : JSON.stringify(asRecord.value ?? {}),
+            updatedAt: typeof asRecord.updatedAt === 'string' ? asRecord.updatedAt : new Date().toISOString()
+          });
+          continue;
+        }
+
+        if (asRecord.id === 'global') {
+          const { id, ...rest } = setting as Record<string, unknown>;
+          migrated.push({
+            key: 'global',
+            value: JSON.stringify(rest),
+            updatedAt: new Date().toISOString()
+          });
+        }
+      }
+
+      await settingsTable.clear();
+      if (migrated.length > 0) {
+        await settingsTable.bulkAdd(migrated);
+      }
     });
   }
 }

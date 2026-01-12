@@ -1,10 +1,38 @@
 {
   "manifest_version": 3,
-  "name": "Extension1",
-  "version": "0.1.0",
-  "description": "React + Vite Chrome extension shell.",
+  "name": "Trader Terminal & Recorder",
+  "version": "2.0.0",
+  "description": "High-Frequency Trading Journal with Instant Replay",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "offscreen",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "tabCapture"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
   "action": {
-    "default_title": "Extension1",
-    "default_popup": "popup.html"
-  }
+    "default_popup": "popup.html",
+    "default_title": "Trade Terminal"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["assets/overlay.js"],
+      "css": ["assets/overlay.css"],
+      "run_at": "document_end"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["assets/overlay.css", "src/offscreen.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
 }

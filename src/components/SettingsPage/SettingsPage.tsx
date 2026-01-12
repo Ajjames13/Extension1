@@ -5,7 +5,14 @@ import {
   getReflectionQuestions,
   saveReflectionQuestions
 } from "../../storage/reflectionQuestionsStore";
-import { db } from "../../storage/db";
+import { db, UserSettings } from "../../storage/db";
+import { settingsStore } from "../../storage/settingsStore";
+import {
+  DEFAULT_POPUP_PREFERENCES,
+  PopupPreferences,
+  getPopupPreferences,
+  savePopupPreferences
+} from "../../storage/popupPreferencesStore";
 import "./SettingsPage.css";
 
 const createId = () =>
@@ -19,6 +26,10 @@ export const SettingsPage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [checklistBlocking, setChecklistBlocking] = useState(false);
+  const [popupPreferences, setPopupPreferences] = useState<PopupPreferences>(
+    DEFAULT_POPUP_PREFERENCES
+  );
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
 
   const indexedDbVersion = useMemo(() => db.verno, []);
 
@@ -28,10 +39,14 @@ export const SettingsPage = () => {
     const load = async () => {
       const template = await getReflectionQuestions();
       const blockingSetting = await db.settings.get("checklistBlocking");
+      const popupPrefs = await getPopupPreferences();
+      const settings = await settingsStore.getSettings();
       
       if (isMounted) {
         setQuestions(template);
         setChecklistBlocking(blockingSetting?.value === "true");
+        setPopupPreferences(popupPrefs);
+        setUserSettings(settings);
       }
     };
 
@@ -100,6 +115,7 @@ export const SettingsPage = () => {
         .filter((question) => question.label && question.placeholder);
       
       await saveReflectionQuestions(trimmed);
+      await savePopupPreferences(popupPreferences);
       
       // Save checklist blocking setting
       const updatedAt = new Date().toISOString();
@@ -109,12 +125,23 @@ export const SettingsPage = () => {
         updatedAt
       });
 
+      if (userSettings) {
+        await settingsStore.updateSettings(userSettings);
+      }
+
       setStatusMessage("Settings saved.");
     } catch {
       setStatusMessage("Unable to save settings.");
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const updateUserSetting = <K extends keyof UserSettings>(
+    key: K,
+    value: UserSettings[K]
+  ) => {
+    setUserSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
   const handleClearData = async () => {
@@ -157,10 +184,141 @@ export const SettingsPage = () => {
       </div>
 
       <div className="settings-page__section">
+        <h3>Popup layout</h3>
+        <div className="settings-page__row">
+          <div className="settings-page__field">
+            <label>Default tab</label>
+            <select
+              value={popupPreferences.defaultTab}
+              onChange={(event) =>
+                setPopupPreferences((prev) => ({
+                  ...prev,
+                  defaultTab: event.target.value as PopupPreferences["defaultTab"]
+                }))
+              }
+            >
+              <option value="EXECUTE">EXECUTE</option>
+              <option value="PREP">PREP</option>
+            </select>
+          </div>
+        </div>
+        <label className="settings-page__toggle">
+          <input
+            type="checkbox"
+            checked={popupPreferences.showChecklistInExecute}
+            onChange={(event) =>
+              setPopupPreferences((prev) => ({
+                ...prev,
+                showChecklistInExecute: event.target.checked
+              }))
+            }
+          />
+          Show checklist in Execute mode
+        </label>
+        <label className="settings-page__toggle">
+          <input
+            type="checkbox"
+            checked={popupPreferences.compactMode}
+            onChange={(event) =>
+              setPopupPreferences((prev) => ({
+                ...prev,
+                compactMode: event.target.checked
+              }))
+            }
+          />
+          Compact popup layout
+        </label>
+      </div>
+
+      {userSettings && (
+        <div className="settings-page__section">
+          <h3>Recorder defaults</h3>
+          <div className="settings-page__row">
+            <div className="settings-page__field">
+              <label>Trim start (ms)</label>
+              <input
+                type="number"
+                value={userSettings.defaultTrimStartMs}
+                onChange={(event) =>
+                  updateUserSetting("defaultTrimStartMs", Number(event.target.value) || 0)
+                }
+              />
+            </div>
+            <div className="settings-page__field">
+              <label>Trim end (ms)</label>
+              <input
+                type="number"
+                value={userSettings.defaultTrimEndMs}
+                onChange={(event) =>
+                  updateUserSetting("defaultTrimEndMs", Number(event.target.value) || 0)
+                }
+              />
+            </div>
+            <div className="settings-page__field">
+              <label>Target duration (sec)</label>
+              <input
+                type="number"
+                value={userSettings.defaultTargetDurationSec}
+                onChange={(event) =>
+                  updateUserSetting("defaultTargetDurationSec", Number(event.target.value) || 0)
+                }
+              />
+            </div>
+          </div>
+          <label className="settings-page__toggle">
+            <input
+              type="checkbox"
+              checked={userSettings.autoBlurUrlBar}
+              onChange={(event) =>
+                updateUserSetting("autoBlurUrlBar", event.target.checked)
+              }
+            />
+            Auto blur URL bar
+          </label>
+          <label className="settings-page__toggle">
+            <input
+              type="checkbox"
+              checked={userSettings.autoBlurTaskbar}
+              onChange={(event) =>
+                updateUserSetting("autoBlurTaskbar", event.target.checked)
+              }
+            />
+            Auto blur taskbar
+          </label>
+          <div className="settings-page__row">
+            <div className="settings-page__field">
+              <label>Export preset</label>
+              <select
+                value={userSettings.lastExportPreset}
+                onChange={(event) =>
+                  updateUserSetting(
+                    "lastExportPreset",
+                    event.target.value as UserSettings["lastExportPreset"]
+                  )
+                }
+              >
+                <option value="9:16">9:16</option>
+                <option value="16:9">16:9</option>
+                <option value="4:5">4:5</option>
+              </select>
+            </div>
+            <div className="settings-page__field">
+              <label>Theme</label>
+              <input
+                type="text"
+                value={userSettings.themeColor}
+                onChange={(event) => updateUserSetting("themeColor", event.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="settings-page__section">
         <div className="settings-page__section-header">
           <h3>Reflection questions</h3>
           <button type="button" onClick={handleSave} disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save questions"}
+            {isSaving ? "Saving..." : "Save settings"}
           </button>
         </div>
         <div className="settings-page__questions">
@@ -220,6 +378,7 @@ export const SettingsPage = () => {
       </div>
 
       <div className="settings-page__section">
+        <h3>Checklist template</h3>
         <ChecklistEditor />
       </div>
 

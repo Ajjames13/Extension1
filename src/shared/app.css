@@ -1,5 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
 
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
   /* "Resolve" Palette - Disciplined & Dark */
   --bg-gunmetal: #121417;     /* Main background - Deepest */
@@ -19,6 +23,17 @@
   --success-green: #10b981;
   --danger-red: #ef4444;
   --border-subtle: #2d3748;
+
+  /* Legacy/Settings UI tokens */
+  --bg-card: var(--bg-surface);
+  --bg-input: var(--bg-surface);
+  --bg-body: var(--bg-gunmetal);
+  --bg-hover: var(--bg-surface-hover);
+  --border-color: var(--border-subtle);
+  --text-main: var(--text-primary);
+  --accent-danger: var(--danger-red);
+
+  color-scheme: dark;
 }
 
 body {
@@ -27,6 +42,19 @@ body {
   font-family: 'Inter', sans-serif; /* Clean, objective UI font */
   margin: 0;
   -webkit-font-smoothing: antialiased;
+}
+
+button {
+  background: transparent;
+  color: inherit;
+}
+
+input,
+select,
+textarea {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
 }
 
 /* Utility: The "High Frequency Terminal" Font */

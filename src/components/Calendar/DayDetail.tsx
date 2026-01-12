@@ -58,8 +58,11 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
                 </div>
                 
                 <div className="flex justify-between items-end mt-2 pt-2 border-t border-[var(--border-subtle)] opacity-50 group-hover:opacity-100 transition-opacity">
-                   <div className="text-xs text-[var(--text-secondary)]">
-                     RISK: {trade.stopLossReason}
+                   <div className="text-xs text-[var(--text-secondary)] flex flex-col gap-1">
+                     <span>RISK: {trade.stopLossReason}</span>
+                     <span className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-wider">
+                       MEDIA: {trade.clipId ? 'READY' : 'NONE'}
+                     </span>
                    </div>
                    
                    {/* ACTION BUTTON */}
