@@ -72,14 +72,14 @@ export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, o
       />
       
       {isOpen && !disabled && (
-        <ul className="absolute left-0 right-0 mt-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-h-48 overflow-y-auto shadow-2xl scrollbar-thin">
+        <ul className="absolute left-0 right-0 mt-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-h-48 overflow-y-auto scrollbar-thin">
           {filtered.map((contract) => (
             <li
               key={contract.symbol}
-              className="px-3 py-2 text-sm font-mono-terminal hover:bg-[var(--bg-surface-hover)] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--accent-primary)] border-b border-[var(--border-subtle)] last:border-0 flex justify-between items-center group"
+              className="px-3 py-2 text-sm font-mono-terminal hover:bg-[var(--bg-surface-hover)] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--nav-blue)] border-b border-[var(--border-subtle)] last:border-0 flex justify-between items-center group"
               onClick={() => handleSelect(contract.symbol)}
             >
-              <span className="font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
+              <span className="font-bold text-[var(--text-primary)] group-hover:text-[var(--nav-blue)]">
                 {contract.symbol}
               </span> 
               <span className="text-[10px] opacity-50 uppercase tracking-tighter">

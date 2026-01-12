@@ -2,7 +2,7 @@
   display: grid;
   gap: 16px;
   padding: 20px;
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   color: var(--text-main);
@@ -32,10 +32,15 @@
 .checklist-editor__item input {
   flex: 1;
   padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: var(--bg-input);
   color: var(--text-main);
+}
+
+.checklist-editor__item input:focus {
+  border-color: var(--border-focus);
+  outline: none;
 }
 
 .checklist-editor__actions {
@@ -44,11 +49,11 @@
 }
 
 .checklist-editor__actions button {
-  border: none;
-  background: var(--bg-hover);
-  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -60,18 +65,23 @@
 .checklist-editor__new input {
   flex: 1;
   padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: var(--bg-input);
   color: var(--text-main);
 }
 
+.checklist-editor__new input:focus {
+  border-color: var(--border-focus);
+  outline: none;
+}
+
 .checklist-editor__new button {
-  border: none;
-  background: var(--accent-primary);
-  color: #ffffff;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--nav-blue);
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -82,10 +92,10 @@
 }
 
 .checklist-editor__footer button {
-  border: none;
+  border: 1px solid var(--accent-border);
   background: var(--accent-primary);
-  color: #ffffff;
+  color: #111417;
   padding: 8px 14px;
-  border-radius: 10px;
+  border-radius: 6px;
   cursor: pointer;
 }

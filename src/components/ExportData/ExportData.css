@@ -14,7 +14,6 @@
   width: 100%;
   max-width: 400px;
   text-align: center;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
   height: fit-content;
 }
 
@@ -22,7 +21,10 @@
   color: var(--text-main);
   margin-top: 0;
   margin-bottom: 12px;
-  font-size: 20px;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
 }
 
 .export-card p {

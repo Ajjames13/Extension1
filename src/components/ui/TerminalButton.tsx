@@ -12,7 +12,7 @@ export const TerminalButton: React.FC<TerminalButtonProps> = ({
   className,
   ...props 
 }) => {
-  const baseStyles = "font-mono-terminal font-medium transition-all active:translate-y-[1px] uppercase tracking-wide flex items-center justify-center";
+  const baseStyles = "font-inter font-semibold transition-colors uppercase tracking-[0.08em] flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed";
   
   const sizeStyles = {
     sm: "px-2 py-1 text-xs",
@@ -20,8 +20,8 @@ export const TerminalButton: React.FC<TerminalButtonProps> = ({
   };
 
   const variants = {
-    primary: "bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-border)]",
-    secondary: "bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+    primary: "bg-[var(--accent-primary)] text-[#111417] hover:bg-[var(--accent-border)]",
+    secondary: "bg-transparent text-[var(--nav-blue)] border border-[var(--border-subtle)] hover:border-[var(--nav-blue)] hover:bg-[rgba(58,110,165,0.08)]",
     danger: "bg-[var(--danger-red)] text-white hover:opacity-90",
     ghost: "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
   };

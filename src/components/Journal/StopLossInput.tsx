@@ -25,6 +25,7 @@ export const StopLossInput: React.FC<StopLossInputProps> = ({
           value={price}
           onChange={(e) => onPriceChange(e.target.valueAsNumber || '')}
           placeholder="0.00"
+          className="font-mono-terminal"
           disabled={disabled}
         />
       </div>

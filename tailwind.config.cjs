@@ -5,7 +5,7 @@ module.exports = {
     extend: {
       fontFamily: {
         inter: ["Inter", "sans-serif"],
-        "mono-terminal": ["IBM Plex Mono", "monospace"],
+        "mono-terminal": ["JetBrains Mono", "monospace"],
       },
     },
   },

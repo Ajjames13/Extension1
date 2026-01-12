@@ -17,9 +17,11 @@
 }
 
 .new-reflection__header h2 {
-  font-size: 18px;
+  font-size: 14px;
   margin: 0 0 4px 0;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
   color: var(--text-main);
 }
 
@@ -62,30 +64,29 @@
 
 /* --- Mission Control Checklist Module --- */
 .mission-control-module {
-  background: #0f172a; /* Darker than standard card */
-  border: 1px solid var(--accent-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   margin: 0 20px 20px 20px; /* Inset from sides */
   overflow: hidden;
-  box-shadow: 0 0 15px rgba(59, 130, 246, 0.1);
   flex-shrink: 0;
 }
 
 .module-header {
-  background: rgba(59, 130, 246, 0.15);
+  background: var(--bg-body);
   padding: 8px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid rgba(59, 130, 246, 0.3);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .module-header span {
   font-family: "JetBrains Mono", monospace; /* Or system monospace */
   font-size: 11px;
   font-weight: 700;
-  color: var(--accent-primary);
-  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -98,7 +99,7 @@
   cursor: pointer;
   text-transform: uppercase;
   padding: 2px 6px;
-  transition: color 0.2s;
+  transition: color 0.15s;
 }
 
 .toggle-btn-small:hover {
@@ -120,20 +121,20 @@
 }
 
 .btn-success-small {
-  background-color: rgba(16, 185, 129, 0.2);
-  color: var(--accent-success);
-  border: 1px solid var(--accent-success);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
   padding: 6px 12px;
   border-radius: 4px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 
 .btn-success-small:hover {
-  background-color: var(--accent-success);
-  color: #fff;
+  border-color: var(--border-focus);
+  color: var(--text-main);
 }
 
 /* --- Locked State --- */
@@ -192,20 +193,19 @@
 .form-group input,
 .form-group select {
   background-color: var(--bg-input);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   color: var(--text-main);
   padding: 8px 10px;
   border-radius: 4px;
   font-size: 13px;
   width: 100%;
   box-sizing: border-box; /* Ensure padding doesn't break grid */
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.15s;
 }
 
 .form-group input:focus,
 .form-group select:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1);
 }
 
 .form-group input[readonly] {
@@ -228,35 +228,37 @@
   flex: 1;
   background: transparent;
   color: var(--text-muted);
-  border: none;
+  border: 1px solid transparent;
   font-size: 12px;
   padding: 6px 0;
   border-radius: 3px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.15s;
 }
 
 .toggle-btn.active.long {
-  background-color: rgba(16, 185, 129, 0.2);
-  color: var(--accent-success);
+  background-color: var(--bg-body);
+  color: var(--text-main);
   font-weight: 700;
+  border: 1px solid var(--border-focus);
 }
 
 .toggle-btn.active.short {
-  background-color: rgba(239, 68, 68, 0.2);
-  color: var(--accent-danger);
+  background-color: var(--bg-body);
+  color: var(--text-main);
   font-weight: 700;
+  border: 1px solid var(--border-focus);
 }
 
 /* PnL Colors */
 .pnl-positive {
-  color: var(--accent-success) !important;
+  color: var(--success-green) !important;
   border: 1px solid rgba(16, 185, 129, 0.3) !important;
   background: rgba(16, 185, 129, 0.05) !important;
 }
 
 .pnl-negative {
-  color: var(--accent-danger) !important;
+  color: var(--danger-red) !important;
   border: 1px solid rgba(239, 68, 68, 0.3) !important;
   background: rgba(239, 68, 68, 0.05) !important;
 }
@@ -271,7 +273,7 @@
 .question-group textarea {
   width: 100%;
   background-color: var(--bg-input);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   color: var(--text-main);
   padding: 12px;
   border-radius: 6px;
@@ -281,6 +283,11 @@
   font-family: inherit;
 }
 
+.question-group textarea:focus {
+  border-color: var(--border-focus);
+  outline: none;
+}
+
 /* --- Image Upload --- */
 .image-upload-wrapper {
   border: 2px dashed var(--border-color);
@@ -288,13 +295,13 @@
   padding: 24px;
   text-align: center;
   position: relative;
-  transition: all 0.2s;
-  background-color: rgba(30, 41, 59, 0.3);
+  transition: all 0.15s;
+  background-color: var(--bg-input);
 }
 
 .image-upload-wrapper:hover {
-  border-color: var(--accent-primary);
-  background-color: rgba(59, 130, 246, 0.05);
+  border-color: var(--border-focus);
+  background-color: var(--bg-input);
 }
 
 .file-input {
@@ -308,7 +315,7 @@
 }
 
 .file-input-label {
-  color: var(--accent-primary);
+  color: var(--nav-blue);
   font-size: 13px;
   font-weight: 500;
   pointer-events: none;
@@ -344,7 +351,7 @@
   height: 20px;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.8);
-  color: white;
+  color: var(--text-main);
   border: none;
   font-size: 14px;
   line-height: 1;
@@ -368,9 +375,9 @@
   font-size: 14px;
   font-weight: 600;
   background: var(--accent-primary);
-  color: white;
+  color: #111417;
   border-radius: 6px;
-  transition: opacity 0.2s;
+  transition: opacity 0.15s;
 }
 
 .btn-primary:disabled {
@@ -383,5 +390,6 @@
   text-align: center;
   margin-top: 10px;
   font-size: 12px;
-  color: var(--accent-warning);
+  color: var(--text-secondary);
 }
+

@@ -23,18 +23,18 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
     <div 
       onClick={onClick}
       className={`
-        relative h-full min-h-[120px] border border-[var(--border-subtle)] p-2 flex flex-col justify-between cursor-pointer transition-all group
+        relative h-full min-h-[120px] border border-[var(--border-subtle)] p-2 flex flex-col justify-between cursor-pointer transition-colors group
         hover:bg-[var(--bg-surface-hover)] hover:border-[var(--text-secondary)]
-        ${isToday ? 'bg-[rgba(217,119,6,0.05)] border-[var(--accent-primary)]' : 'bg-[var(--bg-surface)]'}
+        ${isToday ? 'bg-[var(--bg-surface)] border-[var(--border-focus)]' : 'bg-[var(--bg-surface)]'}
       `}
     >
       {/* Date Header */}
       <div className="flex justify-between items-start">
-        <span className={`text-xs font-mono-terminal ${isToday ? 'text-[var(--accent-primary)] font-bold' : 'text-[var(--text-muted)]'}`}>
+        <span className={`text-xs font-mono-terminal ${isToday ? 'text-[var(--text-primary)] font-semibold' : 'text-[var(--text-muted)]'}`}>
           {day}
         </span>
         {hasClip && (
-          <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)]" />
+          <span className="w-2 h-2 rounded-full bg-[var(--nav-blue)]" />
         )}
       </div>
 

@@ -1,32 +1,33 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* "Resolve" Palette - Disciplined & Dark */
-  --bg-gunmetal: #121417;     /* Main background - Deepest */
-  --bg-surface: #1e2229;      /* Panels/Cards */
-  --bg-surface-hover: #262b33;
-  
-  --text-primary: #e2e8f0;    /* High contrast for readability */
-  --text-secondary: #94a3b8;  /* Muted metadata */
-  --text-muted: #64748b;      /* Disabled/Placeholder */
+  /* TRADER.TERMINAL Design System v1 */
+  --bg-gunmetal: #0b0f14;     /* Background (Primary) */
+  --bg-surface: #121822;      /* Background (Raised) */
+  --bg-surface-hover: #161e2a;
+  --bg-input: #0f141c;        /* Background (Input) */
 
-  /* The Accent - Muted Brass/Amber (Replacing the Blue) */
-  --accent-primary: #d97706;  
-  --accent-glow: rgba(217, 119, 6, 0.15);
-  --accent-border: #b45309;
+  --text-primary: #e6eaf0;    /* Text (Primary) */
+  --text-secondary: #8a93a3;  /* Text (Muted) */
+  --text-muted: #707989;      /* Secondary muted */
 
-  /* Functional Indicators */
-  --success-green: #10b981;
-  --danger-red: #ef4444;
-  --border-subtle: #2d3748;
+  --border-subtle: #1e2633;   /* Border (Subtle) */
+  --border-focus: #2b3647;
+
+  /* Accent Colors (Strict Use) */
+  --accent-primary: #ff9800;  /* Commit, Execute, Save */
+  --accent-glow: rgba(255, 152, 0, 0.18);
+  --accent-border: #e38900;
+  --success-green: #3cb371;   /* WIN only */
+  --danger-red: #c84b4b;      /* LOSS only */
+  --nav-blue: #3a6ea5;        /* Navigation */
 
   /* Legacy/Settings UI tokens */
   --bg-card: var(--bg-surface);
-  --bg-input: var(--bg-surface);
   --bg-body: var(--bg-gunmetal);
   --bg-hover: var(--bg-surface-hover);
   --border-color: var(--border-subtle);
@@ -47,20 +48,28 @@ body {
 button {
   background: transparent;
   color: inherit;
+  border: none;
 }
 
 input,
 select,
 textarea {
-  background: var(--bg-surface);
+  background: var(--bg-input);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
+  caret-color: var(--text-muted);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--border-focus);
+  outline: none;
 }
 
 /* Utility: The "High Frequency Terminal" Font */
 .font-mono-terminal {
-  font-family: 'IBM Plex Mono', monospace;
-  letter-spacing: -0.5px; /* Denser, cohesive look */
+  font-family: 'JetBrains Mono', monospace;
   font-feature-settings: "tnum" on; /* Tabular numbers for vertical alignment */
 }
 

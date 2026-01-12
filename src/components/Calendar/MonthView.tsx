@@ -30,19 +30,19 @@ export const MonthView: React.FC = () => {
     <div className="flex flex-col h-full min-h-0 bg-[var(--bg-gunmetal)]">
        {/* Calendar Controls */}
        <div className="flex justify-between items-center mb-4 p-2 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]">
-         <h3 className="text-lg font-bold text-[var(--text-primary)] uppercase tracking-widest pl-2">
+         <h3 className="text-[13px] font-semibold text-[var(--text-primary)] uppercase tracking-[0.08em] pl-2">
            {currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
          </h3>
          <div className="flex gap-1">
             <button 
               onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))} 
-              className="px-3 py-1 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:text-[var(--accent-primary)] font-mono-terminal"
+              className="px-3 py-1 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:text-[var(--nav-blue)] font-mono-terminal"
             >
                PREV
             </button>
             <button 
               onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))} 
-              className="px-3 py-1 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:text-[var(--accent-primary)] font-mono-terminal"
+              className="px-3 py-1 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:text-[var(--nav-blue)] font-mono-terminal"
             >
                NEXT
             </button>
@@ -52,7 +52,7 @@ export const MonthView: React.FC = () => {
        {/* Weekday Header */}
        <div className="grid grid-cols-7 gap-px bg-[var(--border-subtle)] border border-[var(--border-subtle)]">
          {['SUN','MON','TUE','WED','THU','FRI','SAT'].map(d => (
-           <div key={d} className="bg-[var(--bg-surface)] text-center text-[10px] font-bold text-[var(--text-secondary)] py-2 uppercase tracking-wider">
+           <div key={d} className="bg-[var(--bg-surface)] text-center text-[10px] font-semibold text-[var(--text-secondary)] py-2 uppercase tracking-[0.08em]">
              {d}
            </div>
          ))}

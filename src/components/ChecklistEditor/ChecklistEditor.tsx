@@ -66,7 +66,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
     <div className="flex flex-col gap-4 p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
       {/* Header Bar */}
       <div className="flex justify-between items-center border-b border-[var(--border-subtle)] pb-2">
-        <h3 className="text-sm font-bold text-[var(--text-secondary)] uppercase tracking-widest font-inter">
+        <h3 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-[0.08em] font-inter">
           Pre-Trade Checklist
         </h3>
         <div className="flex gap-2 items-center">
@@ -78,7 +78,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
           {allowEdit && (
             <button 
               onClick={() => setIsEditMode(!isEditMode)}
-              className="text-[10px] font-mono-terminal text-[var(--accent-primary)] hover:underline uppercase"
+              className="text-[10px] font-mono-terminal text-[var(--nav-blue)] hover:text-[var(--text-primary)] uppercase tracking-[0.12em]"
             >
               {isEditMode ? '[DONE]' : '[EDIT]'}
             </button>
@@ -99,17 +99,13 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
                   key={item.id}
                   onClick={() => item.id && toggleSelection(item.id)}
                   className={`
-                    px-3 py-3 text-xs font-medium text-left transition-all duration-200 border relative overflow-hidden bg-[var(--bg-surface)]
+                    px-3 py-3 text-xs font-medium text-left transition-colors duration-150 border relative overflow-hidden bg-[var(--bg-surface)]
                     ${isSelected 
-                      ? 'border-[var(--accent-primary)] text-[var(--text-primary)] bg-[var(--accent-glow)] shadow-[0_0_15px_rgba(217,119,6,0.1)]' 
+                      ? 'border-[var(--border-focus)] text-[var(--text-primary)] bg-[var(--bg-input)]' 
                       : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:border-[var(--text-secondary)]'}
                   `}
                 >
-                  {/* Glowing Indicator Line on Left */}
-                  {isSelected && (
-                    <div className="absolute left-0 top-0 bottom-0 w-[3px] bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)]" />
-                  )}
-                  <span className={isSelected ? 'ml-1' : ''}>{item.text}</span>
+                  <span>{item.text}</span>
                 </button>
               );
             })}
@@ -118,12 +114,12 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
 
         {/* EDIT MODE: List with Delete + Add Input */}
         {isEditing && (
-          <div className="flex flex-col gap-2 animate-in fade-in duration-200">
+          <div className="flex flex-col gap-2 animate-in fade-in duration-150">
             {items?.map((item) => (
               <div key={item.id} className="flex justify-between items-center p-2 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)]">
                 <span className="text-xs font-mono-terminal text-[var(--text-primary)]">{item.text}</span>
                 <TerminalButton 
-                  variant="danger" 
+                  variant="ghost" 
                   size="sm" 
                   onClick={() => item.id && deleteItem(item.id)}
                 >
@@ -139,7 +135,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
                 onChange={(e) => setNewItemText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && addItem()}
               />
-              <TerminalButton onClick={addItem} size="md">
+              <TerminalButton onClick={addItem} size="md" variant="secondary">
                 ADD
               </TerminalButton>
             </div>
@@ -150,7 +146,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
       {/* Footer: System Status */}
       {!isEditing && allSelected && items && items.length > 0 && (
         <div className="mt-1 text-center">
-          <span className="text-xs font-mono-terminal text-[var(--success-green)] animate-pulse bg-[rgba(16,185,129,0.1)] px-2 py-1 border border-[var(--success-green)]">
+          <span className="text-xs font-mono-terminal text-[var(--text-secondary)] bg-[var(--bg-input)] px-2 py-1 border border-[var(--border-subtle)] uppercase tracking-[0.12em]">
              SYSTEM READY FOR EXECUTION 
           </span>
         </div>

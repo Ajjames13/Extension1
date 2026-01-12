@@ -74,15 +74,15 @@ export const VideoEditor: React.FC = () => {
        {/* Header */}
        <div className="flex justify-between items-center mb-4 border-b border-[var(--border-subtle)] pb-2">
          <div>
-           <h1 className="text-xl font-bold font-inter text-[var(--text-primary)]">
+           <h1 className="text-[14px] font-semibold font-inter uppercase tracking-[0.08em] text-[var(--text-primary)]">
              EDITOR // {trade.instrument}
            </h1>
            <p className="text-xs text-[var(--text-secondary)] font-mono-terminal">
-             {trade.setupTag} â€¢ {trade.side} â€¢ ${trade.pnl?.toFixed(2)}
+             {trade.setupTag} — {trade.side} — ${trade.pnl?.toFixed(2)}
            </p>
          </div>
          <div className="text-right">
-            <div className="text-xs font-mono-terminal text-[var(--accent-primary)]">
+            <div className="text-xs font-mono-terminal text-[var(--text-secondary)]">
                {status === 'PROCESSING' ? `RENDERING ${progress}%` : status}
             </div>
          </div>
@@ -101,7 +101,7 @@ export const VideoEditor: React.FC = () => {
              
              {/* Presets */}
              <div>
-                <label className="text-xs font-mono-terminal text-[var(--text-muted)] uppercase mb-2 block">
+                <label className="text-[12px] font-medium text-[var(--text-secondary)] uppercase tracking-[0.08em] mb-2 block">
                    Export Format
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -109,7 +109,7 @@ export const VideoEditor: React.FC = () => {
                       <button
                         key={p}
                         onClick={() => setExportPreset(p)}
-                        className={`py-2 text-xs font-bold border transition-all ${exportPreset === p ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white' : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white'}`}
+                        className={`py-2 text-xs font-semibold border transition-colors ${exportPreset === p ? 'bg-[var(--bg-input)] border-[var(--border-focus)] text-[var(--text-primary)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
                       >
                         {p}
                       </button>
@@ -133,3 +133,4 @@ export const VideoEditor: React.FC = () => {
     </div>
   );
 };
+

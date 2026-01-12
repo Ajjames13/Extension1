@@ -34,8 +34,8 @@ const PopupLayout = () => {
       {/* Top Bar: Status & Mode */}
       <div className="flex items-center justify-between p-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="flex items-center gap-2">
-           <div className="w-2 h-2 rounded-full bg-[var(--success-green)] shadow-[0_0_8px_var(--success-green)] animate-pulse" />
-           <span className="text-xs font-mono-terminal font-bold tracking-widest text-[var(--text-secondary)]">
+           <div className="w-2 h-2 rounded-full bg-[var(--border-subtle)]" />
+           <span className="text-[11px] font-mono-terminal font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
              SYSTEM ONLINE
            </span>
         </div>
@@ -43,7 +43,7 @@ const PopupLayout = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={openDashboard}
-            className="px-2 py-1 text-[10px] font-mono-terminal font-bold uppercase tracking-widest text-[var(--accent-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:text-white transition-colors"
+            className="px-2 py-1 text-[10px] font-mono-terminal font-semibold uppercase tracking-[0.12em] text-[var(--nav-blue)] border border-[var(--border-subtle)] hover:border-[var(--nav-blue)] hover:bg-[rgba(58,110,165,0.08)] transition-colors"
           >
             DASH
           </button>
@@ -51,13 +51,13 @@ const PopupLayout = () => {
           <div className="flex gap-1 bg-[var(--bg-gunmetal)] p-1 border border-[var(--border-subtle)]">
            <button 
              onClick={() => setActiveTab('PREP')}
-             className={`px-3 py-1 text-[10px] font-mono-terminal font-bold transition-all ${activeTab === 'PREP' ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-muted)] hover:text-white'}`}
+             className={`px-3 py-1 text-[10px] font-mono-terminal font-semibold transition-colors ${activeTab === 'PREP' ? 'bg-[rgba(58,110,165,0.12)] text-[var(--nav-blue)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
            >
              PREP
            </button>
            <button 
              onClick={() => setActiveTab('EXECUTE')}
-             className={`px-3 py-1 text-[10px] font-mono-terminal font-bold transition-all ${activeTab === 'EXECUTE' ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-muted)] hover:text-white'}`}
+             className={`px-3 py-1 text-[10px] font-mono-terminal font-semibold transition-colors ${activeTab === 'EXECUTE' ? 'bg-[rgba(58,110,165,0.12)] text-[var(--nav-blue)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
            >
              EXEC
            </button>
@@ -70,14 +70,14 @@ const PopupLayout = () => {
         
         {/* PREP MODE: Full Checklist Management */}
         {activeTab === 'PREP' && (
-           <div className="p-2 animate-in fade-in slide-in-from-top-2 duration-200">
+           <div className="p-2 animate-in fade-in slide-in-from-top-2 duration-150">
               <ChecklistEditor allowEdit={false} />
            </div>
         )}
 
         {/* EXECUTE MODE: Compact Checklist + Trade Form */}
         {activeTab === 'EXECUTE' && (
-          <div className="flex flex-col gap-0 animate-in fade-in slide-in-from-right-2 duration-200">
+          <div className="flex flex-col gap-0 animate-in fade-in slide-in-from-right-2 duration-150">
              
              {/* Mini Checklist Context (Always visible in Exec mode for safety) */}
              {showChecklistInExecute && (
@@ -94,7 +94,7 @@ const PopupLayout = () => {
 
       {/* Footer Status */}
       <div className="p-1 text-center bg-[var(--bg-surface)] border-t border-[var(--border-subtle)]">
-         <span className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+         <span className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-[0.12em]">
             TRADER.TERMINAL v2.1 // CONNECTED
          </span>
       </div>

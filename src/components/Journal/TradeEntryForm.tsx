@@ -239,15 +239,15 @@ export const TradeEntryForm: React.FC = () => {
       {/* 1. RECORDER CONTROL BAR */}
       <div className={`
         flex items-center justify-between p-3 border-2 transition-all rounded-sm
-        ${recordingState === 'RECORDING' ? 'border-[var(--danger-red)] bg-red-900/20' : 
-          recordingState === 'COUNTDOWN' ? 'border-[var(--accent-primary)] bg-amber-900/20' :
+        ${recordingState === 'RECORDING' ? 'border-[var(--border-focus)] bg-[var(--bg-input)]' : 
+          recordingState === 'COUNTDOWN' ? 'border-[var(--nav-blue)] bg-[rgba(58,110,165,0.08)]' :
           'border-[var(--border-subtle)] bg-[var(--bg-surface)]'}
       `}>
         <div className="flex flex-col">
-          <span className="text-[10px] font-mono-terminal uppercase text-[var(--text-muted)]">
+          <span className="text-[10px] font-mono-terminal uppercase tracking-[0.12em] text-[var(--text-muted)]">
             RECORDER STATUS
           </span>
-          <span className={`text-sm font-bold font-mono-terminal ${recordingState === 'RECORDING' ? 'text-[var(--danger-red)] animate-pulse' : 'text-[var(--text-primary)]'}`}>
+          <span className={`text-sm font-semibold font-mono-terminal ${recordingState === 'COUNTDOWN' ? 'text-[var(--nav-blue)]' : 'text-[var(--text-primary)]'}`}>
             {recordingState === 'IDLE' ? 'STANDBY' : recordingState}
           </span>
         </div>
@@ -255,11 +255,8 @@ export const TradeEntryForm: React.FC = () => {
         <button
           onClick={handleRecordToggle}
           className={`
-            w-12 h-12 rounded-full flex items-center justify-center border-4 transition-all
-            bg-[var(--danger-red)] border-[var(--danger-red)]
-            ${recordingState === 'RECORDING' 
-              ? 'shadow-[0_0_16px_rgba(239,68,68,0.6)]' 
-              : 'hover:scale-105 shadow-[0_0_10px_rgba(239,68,68,0.35)]'}
+            w-12 h-12 rounded-full flex items-center justify-center border-2 transition-colors
+            ${recordingState === 'RECORDING' ? 'bg-[var(--bg-input)] border-[var(--border-focus)]' : 'bg-[var(--accent-primary)] border-[var(--accent-border)]'}
           `}
         >
           {recordingState === 'RECORDING' && <div className="w-4 h-4 bg-[var(--bg-gunmetal)] rounded-sm" />}
@@ -268,13 +265,13 @@ export const TradeEntryForm: React.FC = () => {
 
       {recordingState !== 'IDLE' && (
         <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-          RECORDING ACTIVE — FIELDS UNLOCK WHEN SAVED.
+          RECORDING ACTIVE - FIELDS UNLOCK WHEN SAVED.
         </div>
       )}
 
       {recordingState === 'IDLE' && activeClipId && (
-        <div className="text-[10px] font-mono-terminal text-[var(--success-green)]">
-          CLIP READY — COMPLETE DETAILS AND COMMIT.
+        <div className="text-[10px] font-mono-terminal text-[var(--text-secondary)]">
+          CLIP READY - COMPLETE DETAILS AND COMMIT.
         </div>
       )}
 
@@ -285,14 +282,14 @@ export const TradeEntryForm: React.FC = () => {
            <button
              onClick={() => setSide('Long')}
              disabled={isRecordingActive}
-             className={`flex-1 py-2 text-xs font-bold border transition-all ${side === 'Long' ? 'bg-green-600/20 text-green-300 border-green-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-green-500 hover:text-green-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+             className={`flex-1 py-2 text-xs font-semibold border transition-colors ${side === 'Long' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
            >
              LONG
            </button>
            <button
              onClick={() => setSide('Short')}
              disabled={isRecordingActive}
-             className={`flex-1 py-2 text-xs font-bold border transition-all ${side === 'Short' ? 'bg-red-600/20 text-red-300 border-red-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-red-500 hover:text-red-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+             className={`flex-1 py-2 text-xs font-semibold border transition-colors ${side === 'Short' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
            >
              SHORT
            </button>
@@ -327,7 +324,7 @@ export const TradeEntryForm: React.FC = () => {
 
       {/* 5. OUTCOME */}
       <div className="flex flex-col gap-2">
-        <div className="text-xs text-[var(--text-secondary)] font-mono-terminal uppercase tracking-wider">
+        <div className="text-[12px] text-[var(--text-secondary)] font-medium uppercase tracking-[0.08em]">
           Outcome
         </div>
         <div className="grid grid-cols-3 gap-3">
@@ -337,6 +334,7 @@ export const TradeEntryForm: React.FC = () => {
             value={entryPrice}
             onChange={e => setEntryPrice(e.target.valueAsNumber || '')}
             placeholder="0.00"
+            className="font-mono-terminal"
             disabled={isRecordingActive}
           />
           <TerminalInput
@@ -345,6 +343,7 @@ export const TradeEntryForm: React.FC = () => {
             value={exitPrice}
             onChange={e => setExitPrice(e.target.valueAsNumber || '')}
             placeholder="0.00"
+            className="font-mono-terminal"
             disabled={isRecordingActive}
           />
           <TerminalInput
@@ -362,6 +361,7 @@ export const TradeEntryForm: React.FC = () => {
               setPnl(nextValue);
             }}
             placeholder="0.00"
+            className="font-mono-terminal"
             disabled={isRecordingActive}
           />
         </div>
@@ -369,21 +369,21 @@ export const TradeEntryForm: React.FC = () => {
           <button
             onClick={() => setWinLoss('Win')}
             disabled={isRecordingActive}
-            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Win' ? 'bg-green-600 text-white border-green-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-green-500 hover:text-green-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+            className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Win' ? 'bg-[var(--success-green)] text-[#0b0f14] border-[var(--success-green)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--success-green)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             WIN
           </button>
           <button
             onClick={() => setWinLoss('Breakeven')}
             disabled={isRecordingActive}
-            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Breakeven' ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-border)]' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+            className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Breakeven' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             BE
           </button>
           <button
             onClick={() => setWinLoss('Loss')}
             disabled={isRecordingActive}
-            className={`flex-1 py-2 text-xs font-bold border transition-all ${winLoss === 'Loss' ? 'bg-red-600 text-white border-red-500' : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-red-500 hover:text-red-400'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
+            className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Loss' ? 'bg-[var(--danger-red)] text-[#0b0f14] border-[var(--danger-red)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--danger-red)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             LOSS
           </button>
@@ -401,7 +401,7 @@ export const TradeEntryForm: React.FC = () => {
 
       {clipPreviewUrl && (
         <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
-          <div className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-widest mb-2">
+          <div className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-[0.12em] mb-2">
             Clip Preview
           </div>
           <video src={clipPreviewUrl} controls className="w-full max-h-48" />
@@ -418,10 +418,13 @@ export const TradeEntryForm: React.FC = () => {
       </TerminalButton>
 
       {statusMsg && (
-        <div className="text-center text-[10px] font-mono-terminal text-[var(--accent-primary)]">
+        <div className="text-center text-[10px] font-mono-terminal text-[var(--text-secondary)]">
           {statusMsg}
         </div>
       )}
     </div>
   );
 };
+
+
+

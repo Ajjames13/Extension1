@@ -27,7 +27,6 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
 .stat-label {
@@ -39,8 +38,8 @@
 }
 
 .stat-value {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   font-family: "JetBrains Mono", monospace;
   color: var(--text-main);
 }
@@ -71,17 +70,22 @@
   text-transform: uppercase;
   color: var(--text-muted);
   font-weight: 600;
+  letter-spacing: 0.08em;
 }
 
 .filter-bar input[type="date"] {
   background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   color: var(--text-main);
   padding: 6px 10px;
   border-radius: 4px;
   font-family: inherit;
   font-size: 12px;
   outline: none;
+}
+
+.filter-bar input[type="date"]:focus {
+  border-color: var(--border-focus);
 }
 
 .filter-bar input[type="date"]::-webkit-calendar-picker-indicator {
@@ -93,7 +97,7 @@
 .btn-text-only {
   background: none;
   border: none;
-  color: var(--accent-primary);
+  color: var(--nav-blue);
   font-size: 11px;
   text-decoration: underline;
   cursor: pointer;
@@ -101,7 +105,7 @@
 }
 
 .btn-text-only:hover {
-  color: #60a5fa;
+  color: var(--nav-blue);
 }
 
 /* --- Grid Header --- */
@@ -115,7 +119,7 @@
   font-weight: 600;
   text-transform: uppercase;
   color: var(--text-muted);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   align-items: center;
 }
 
@@ -134,7 +138,7 @@
   border-bottom: 1px solid var(--border-color);
   align-items: center;
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: background-color 0.15s;
 }
 
 .reflection-row:hover {
@@ -183,16 +187,19 @@
   text-transform: uppercase;
   min-width: 18px;
   text-align: center;
+  border: 1px solid transparent;
 }
 
 .badge-direction.long {
-  background-color: rgba(16, 185, 129, 0.2);
-  color: var(--accent-success);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
 }
 
 .badge-direction.short {
-  background-color: rgba(239, 68, 68, 0.2);
-  color: var(--accent-danger);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
 }
 
 .icon-attachment {
@@ -242,21 +249,21 @@
 }
 
 .outcome-pill.win {
-  color: var(--accent-success);
+  color: var(--success-green);
   background: rgba(16, 185, 129, 0.1);
   border: 1px solid rgba(16, 185, 129, 0.2);
 }
 
 .outcome-pill.loss {
-  color: var(--accent-danger);
+  color: var(--danger-red);
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.2);
 }
 
 .outcome-pill.breakeven {
-  color: var(--accent-warning);
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.2);
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
 }
 
 .outcome-pill.missed {
@@ -271,8 +278,8 @@
   font-size: 13px;
 }
 
-.text-success { color: var(--accent-success); }
-.text-danger { color: var(--accent-danger); }
+.text-success { color: var(--success-green); }
+.text-danger { color: var(--danger-red); }
 
 /* Actions */
 .col-actions {
@@ -289,11 +296,11 @@
   padding: 0 4px;
   line-height: 1;
   opacity: 0.5;
-  transition: all 0.2s;
+  transition: color 0.15s, opacity 0.15s;
 }
 
 .btn-delete:hover {
-  color: var(--accent-danger);
+  color: var(--text-main);
   opacity: 1;
 }
 
