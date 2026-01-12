@@ -70,6 +70,16 @@ export interface Clip {
   };
 }
 
+// --- 2.5 REFLECTIONS (Legacy Journal) ---
+export interface Reflection {
+  id?: number;
+  title: string;
+  body: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 // --- 3. SETTINGS (User Preferences) ---
 export interface UserSettings {
   id: string; // Singleton: 'global'
@@ -127,6 +137,7 @@ export interface ChecklistItem {
 export class TradeJournalDB extends Dexie {
   trades!: Table<Trade>;
   clips!: Table<Clip>;
+  reflections!: Table<Reflection, number>;
   tempMedia!: Table<TempMedia>;
   settings!: Table<Setting>;
   library!: Table<LibraryEntry>;
@@ -222,6 +233,16 @@ export class TradeJournalDB extends Dexie {
     this.version(6).stores({
       trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore, media_state, temp_media_key',
       clips: 'id, tradeId, createdAt',
+      tempMedia: 'key, tradeId, createdAt',
+      settings: 'key',
+      library: 'id',
+      checklist: '++id, order'
+    });
+
+    this.version(7).stores({
+      trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore, media_state, temp_media_key',
+      clips: 'id, tradeId, createdAt',
+      reflections: '++id, createdAt, updatedAt, title',
       tempMedia: 'key, tradeId, createdAt',
       settings: 'key',
       library: 'id',

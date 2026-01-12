@@ -1,6 +1,8 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
 
+type ReadFileResult = Awaited<ReturnType<FFmpeg['readFile']>>;
+
 export class VideoProcessor {
   private ffmpeg: FFmpeg;
   private loaded: boolean = false;
@@ -65,9 +67,34 @@ export class VideoProcessor {
 
     // 4. Read Result
     const data = await this.ffmpeg.readFile(outputName);
-    return new Blob([data], { type: 'video/mp4' });
+    const normalized = normalizeReadFileData(data);
+    return new Blob([normalized], { type: 'video/mp4' });
   }
 }
+
+const isArrayBuffer = (value: unknown): value is ArrayBuffer =>
+  typeof value === 'object' && value !== null && value instanceof ArrayBuffer;
+
+const normalizeReadFileData = (data: ReadFileResult): ArrayBuffer => {
+  if (typeof data === 'string') {
+    return new TextEncoder().encode(data).buffer;
+  }
+
+  const view = ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : isArrayBuffer(data)
+      ? new Uint8Array(data)
+      : null;
+
+  if (!view) {
+    console.error('Unexpected ffmpeg readFile result', data);
+    throw new Error('Unsupported ffmpeg readFile result type.');
+  }
+
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  return copy.buffer;
+};
 
 // Helper to convert Blob to Uint8Array for FFmpeg
 async function fetchFile(blob: Blob): Promise<Uint8Array> {

@@ -9,6 +9,11 @@ let offscreenCreating: Promise<void> | null = null;
 let pendingStreamId: string | null = null;
 let armingTimeout: number | null = null;
 const RECORDER_STATE_KEY = 'recorderState';
+type RecorderStoredState = {
+  state: RecorderState;
+  tradeId: string | null;
+  tabId: number | null;
+};
 
 function persistRecorderState() {
   void chrome.storage.local.set({
@@ -65,7 +70,7 @@ async function setupOffscreenDocument(path: string) {
 
 chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) => {
   if (msg.type === 'CMD_GET_RECORDER_STATE') {
-    chrome.storage.local.get(RECORDER_STATE_KEY, (stored) => {
+    chrome.storage.local.get(RECORDER_STATE_KEY, (stored: Record<string, RecorderStoredState>) => {
       const state = stored?.[RECORDER_STATE_KEY] || {
         state: currentState,
         tradeId: activeTradeId,
@@ -81,6 +86,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
       logRecorder('start_ignored', { state: currentState, tradeId: msg.tradeId });
       return;
     }
+    const hasStreamId = typeof msg.streamId === 'string' && msg.streamId.trim().length > 0;
     logRecorder('start_clicked', { tradeId: msg.tradeId });
     activeTradeId = msg.tradeId;
     activeTabId = msg.tabId ?? null;
@@ -88,9 +94,9 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
     void setupOffscreenDocument('src/offscreen.html').then(() => {
       chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'ARMING' });
 
-      if (!msg.streamId || !msg.tabId) {
-        chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID' });
-        logRecorder('missing_stream_id', { tradeId: msg.tradeId });
+      if (!hasStreamId || !msg.tabId) {
+        chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID', detail: { hasStreamId, tabId: msg.tabId } });
+        logRecorder('missing_stream_id', { tradeId: msg.tradeId, hasStreamId, tabId: msg.tabId });
         setRecorderState('IDLE');
         return;
       }
@@ -101,9 +107,9 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
 
       armingTimeout = setTimeout(() => {
         if (currentState !== 'ARMING') return;
-        if (!pendingStreamId) {
-          chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID' });
-          logRecorder('arming_failed', { tradeId: msg.tradeId });
+        if (!pendingStreamId || pendingStreamId.trim().length === 0) {
+          chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID', detail: { pendingStreamId } });
+          logRecorder('arming_failed', { tradeId: msg.tradeId, pendingStreamId });
           setRecorderState('IDLE');
           return;
         }

@@ -2,7 +2,14 @@
 import type { LibraryEntry } from '../../storage/db';
 import { db, Trade } from '../../storage/db';
 import { settingsStore } from '../../storage/settingsStore';
-import { ensureLibraryEntry, getLibraryEntry, requestLibraryEntry } from '../../storage/libraryStore';
+import {
+  ensureLibraryEntry,
+  getLibraryEntry,
+  getLibraryPermissionState,
+  isFileSystemAccessSupported,
+  requestLibraryEntry,
+  requestLibraryPermissionState
+} from '../../storage/libraryStore';
 import { readLibraryFileBlob, writeLibraryBundle } from '../../storage/libraryWriter';
 import { updateTradeRecord } from '../../storage/tradeStore';
 import { generateThumbnail, getVideoDuration } from '../../shared/mediaUtils';
@@ -55,7 +62,9 @@ export const VideoEditor: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [libraryEntry, setLibraryEntry] = useState<LibraryEntry | null>(null);
-  const [libraryStatus, setLibraryStatus] = useState<'checking' | 'missing' | 'needs_permission' | 'ready'>('checking');
+  const [libraryStatus, setLibraryStatus] = useState<
+    'checking' | 'missing' | 'needs_permission' | 'ready' | 'unsupported'
+  >('checking');
 
   const [banner, setBanner] = useState<{ level: BannerLevel; message: string } | null>(null);
 
@@ -99,6 +108,11 @@ export const VideoEditor: React.FC = () => {
 
     const loadLibrary = async () => {
       try {
+        if (!isFileSystemAccessSupported()) {
+          setLibraryEntry(null);
+          setLibraryStatus('unsupported');
+          return;
+        }
         const entry = await getLibraryEntry();
         if (!isMounted) return;
         if (!entry) {
@@ -107,10 +121,10 @@ export const VideoEditor: React.FC = () => {
           return;
         }
 
-        const permission = await entry.handle.queryPermission({ mode: 'readwrite' });
+        const permission = await getLibraryPermissionState(entry);
         if (!isMounted) return;
         setLibraryEntry(entry);
-        setLibraryStatus(permission === 'granted' ? 'ready' : 'needs_permission');
+        setLibraryStatus(permission === 'granted' || permission === 'unknown' ? 'ready' : 'needs_permission');
       } catch {
         if (!isMounted) return;
         setLibraryStatus('missing');
@@ -247,6 +261,8 @@ export const VideoEditor: React.FC = () => {
 
       if (!trade.temp_media_key && !trade.clipId && !trade.library_paths?.raw) {
         setLoadError('No media available for export.');
+      } else if (trade.library_paths?.raw && libraryStatus === 'unsupported') {
+        setLoadError('Library access not supported in this browser.');
       } else if (trade.library_paths?.raw && libraryStatus !== 'ready') {
         setLoadError('Library access required to preview raw media.');
       } else if (trade.temp_media_key) {
@@ -406,9 +422,17 @@ export const VideoEditor: React.FC = () => {
 
   const handleLibrarySelect = async () => {
     try {
+      if (!isFileSystemAccessSupported()) {
+        setLibraryStatus('unsupported');
+        setBanner({
+          level: 'error',
+          message: 'File System Access API unavailable. Use a supported desktop browser.'
+        });
+        return;
+      }
       if (libraryEntry) {
-        const permission = await libraryEntry.handle.requestPermission({ mode: 'readwrite' });
-        if (permission === 'granted') {
+        const permission = await requestLibraryPermissionState(libraryEntry);
+        if (permission === 'granted' || permission === 'unknown') {
           setLibraryStatus('ready');
           setBanner({ level: 'success', message: `Library access granted: ${libraryEntry.name}` });
           return;
@@ -420,9 +444,9 @@ export const VideoEditor: React.FC = () => {
         setBanner({ level: 'warn', message: 'Library selection canceled. Export aborted.' });
         return;
       }
-      const permission = await entry.handle.queryPermission({ mode: 'readwrite' });
+      const permission = await getLibraryPermissionState(entry);
       setLibraryEntry(entry);
-      setLibraryStatus(permission === 'granted' ? 'ready' : 'needs_permission');
+      setLibraryStatus(permission === 'granted' || permission === 'unknown' ? 'ready' : 'needs_permission');
       setBanner({ level: 'success', message: `Library connected: ${entry.name}` });
     } catch (error: any) {
       setBanner({ level: 'error', message: `Library connection failed: ${error?.message || 'Unknown error'}` });
@@ -484,6 +508,15 @@ export const VideoEditor: React.FC = () => {
     if (!trade || !sourceBlob) return;
 
     if (!validateTiming()) return;
+
+    if (!isFileSystemAccessSupported()) {
+      setLibraryStatus('unsupported');
+      setBanner({
+        level: 'error',
+        message: 'File System Access API unavailable. Export requires a supported desktop browser.'
+      });
+      return;
+    }
 
     setBanner(null);
     setExportStatus('PROCESSING');
@@ -790,10 +823,13 @@ export const VideoEditor: React.FC = () => {
                       ? 'PERMISSION REQUIRED'
                       : libraryStatus === 'missing'
                         ? 'NOT SET'
+                        : libraryStatus === 'unsupported'
+                          ? 'NOT SUPPORTED'
                         : 'CHECKING'}
                 </span>
                 <button
                   onClick={handleLibrarySelect}
+                  disabled={libraryStatus === 'unsupported'}
                   className="text-[10px] uppercase tracking-[0.12em] text-[var(--nav-blue)]"
                 >
                   CONNECT

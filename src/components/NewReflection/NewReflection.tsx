@@ -103,7 +103,8 @@ const buildBody = (draft: DraftState) => {
       confidence: draft.confidence,
       tags: draft.tags,
       questions: draft.questions,
-      checklist: draft.checklist
+      checklist: draft.checklist,
+      images: draft.images
     },
     null,
     2

@@ -40,7 +40,7 @@ const parseBody = (bodyStr: string): ParsedBody => {
 };
 
 export const ReflectionList: React.FC<{
-  onSelect: (r: Reflection) => void;
+  onSelect?: (r: Reflection) => void;
   searchTerm?: string;
 }> = ({ onSelect, searchTerm = "" }) => {
   const [reflections, setReflections] = useState<Reflection[]>([]);
@@ -241,7 +241,7 @@ export const ReflectionList: React.FC<{
             <div
               key={r.id} // r.id should be a number here
               className="reflection-row"
-              onClick={() => onSelect(r)}
+              onClick={() => onSelect?.(r)}
             >
               <div className="col-date">
                 <span className="date-main">{r.parsed.date.toLocaleDateString()}</span>

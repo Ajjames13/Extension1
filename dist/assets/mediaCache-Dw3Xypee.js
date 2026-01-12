@@ -1,4 +1,4 @@
-import{j as n,R as m,r as h,T}from"./app-Dplx25i9.js";import{D as A,d as p,u as S}from"./tradeStore-DbIbFmGG.js";const M=({label:r,className:s,...i})=>n.jsxs("div",{className:"flex flex-col gap-1 w-full",children:[r&&n.jsx("label",{className:"text-[12px] font-medium text-[var(--text-secondary)]",children:r}),n.jsx("input",{className:`
+import{j as n,R as m,r as h,T}from"./app-B8NMds3F.js";import{D as A,d as p,u as S}from"./tradeStore-BilIuQGW.js";const M=({label:r,className:s,...i})=>n.jsxs("div",{className:"flex flex-col gap-1 w-full",children:[r&&n.jsx("label",{className:"text-[12px] font-medium text-[var(--text-secondary)]",children:r}),n.jsx("input",{className:`
           bg-[var(--bg-input)] 
           text-[var(--text-primary)] 
           border border-transparent 

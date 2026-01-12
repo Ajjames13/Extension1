@@ -10,35 +10,33 @@ interface CreatePayload {
 
 export const createReflection = async (data: CreatePayload) => {
   const now = new Date().toISOString();
-  
-  // 1. Create the Reflection entry
-  const id = await db.reflections.add({
-    title: data.title,
-    body: data.body,
-    tags: data.tags,
-    createdAt: now,
-    updatedAt: now,
-  } as Reflection);
+  let body = data.body;
 
-  // 2. Handle Images (if provided and images table exists)
   if (data.images && data.images.length > 0) {
     try {
-      const imageTable = db.table("images");
-      if (imageTable) {
-        await Promise.all(
-          data.images.map((img) =>
-            imageTable.add({
-              reflectionId: id,
-              name: img.name,
-              dataUrl: img.dataUrl,
-            })
-          )
+      const parsed = JSON.parse(data.body) as Record<string, unknown>;
+      if (!Array.isArray(parsed.images)) {
+        body = JSON.stringify(
+          {
+            ...parsed,
+            images: data.images
+          },
+          null,
+          2
         );
       }
-    } catch (e) {
-      console.error("Failed to save images", e);
+    } catch {
+      // Keep raw body if it's not valid JSON.
     }
   }
+
+  const id = await db.reflections.add({
+    title: data.title,
+    body,
+    tags: data.tags ?? [],
+    createdAt: now,
+    updatedAt: now
+  } as Reflection);
 
   return id;
 };
@@ -51,19 +49,11 @@ export const updateReflection = async (id: number, updates: Partial<Reflection>)
 };
 
 export const listReflections = async (): Promise<Reflection[]> => {
-  return await db.reflections.orderBy("id").reverse().toArray();
+  return await db.reflections.orderBy("createdAt").reverse().toArray();
 };
 
 export const deleteReflection = async (id: number): Promise<void> => {
-  await db.transaction("rw", db.reflections, db.table("images"), async () => {
-    await db.reflections.delete(id);
-    // Try to delete associated images if table exists
-    try {
-      await db.table("images").where({ reflectionId: id }).delete();
-    } catch (e) {
-      // Ignore if image table issues
-    }
-  });
+  await db.reflections.delete(id);
 };
 
 export const getReflection = async (id: number): Promise<Reflection | undefined> => {

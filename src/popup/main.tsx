@@ -46,10 +46,13 @@ const PopupLayout = () => {
       }
     };
     chrome.runtime.onMessage.addListener(handleMessage);
-    chrome.runtime.sendMessage({ type: 'CMD_GET_RECORDER_STATE' }, (response) => {
+    chrome.runtime.sendMessage(
+      { type: 'CMD_GET_RECORDER_STATE' },
+      (response: { state?: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED' } | null) => {
       if (chrome.runtime.lastError) return;
       if (response?.state) setRecorderState(response.state);
-    });
+      }
+    );
     return () => chrome.runtime.onMessage.removeListener(handleMessage);
   }, []);
 

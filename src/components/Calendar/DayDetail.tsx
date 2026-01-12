@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { db, Trade } from '../../storage/db';
 import { updateTradeRecord } from '../../storage/tradeStore';
 import { TerminalButton } from '../ui/TerminalButton';
@@ -15,6 +15,7 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewTradeId, setPreviewTradeId] = useState<string | null>(null);
   const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
+  const backfilledSidesRef = useRef<Set<string>>(new Set());
   const [outcomeDraft, setOutcomeDraft] = useState({
     exitPrice: "",
     pnl: "",
@@ -182,6 +183,21 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
     };
   }, [previewUrl]);
 
+  useEffect(() => {
+    const missingSides = trades.filter((trade) => !trade.side);
+    if (missingSides.length === 0) return;
+    const toBackfill = missingSides.filter((trade) => !backfilledSidesRef.current.has(trade.id));
+    if (toBackfill.length === 0) return;
+    toBackfill.forEach((trade) => backfilledSidesRef.current.add(trade.id));
+    console.warn(
+      '[DayDetail] Missing side for trades. Defaulting to Long:',
+      toBackfill.map((trade) => trade.id)
+    );
+    void Promise.all(
+      toBackfill.map((trade) => updateTradeRecord(trade.id, { side: 'Long' }))
+    );
+  }, [trades]);
+
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150">
       <div className="w-full max-w-2xl bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] flex flex-col max-h-[90vh]">
@@ -237,13 +253,20 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
               const canPreview = ['temp', 'library_raw', 'export_ready'].includes(mediaState);
               const canExport = ['temp', 'library_raw'].includes(mediaState);
               const timeLabel = formatTime(trade.createdAt);
+              const sideLabel = trade.side ? trade.side.toUpperCase() : 'UNKNOWN';
+              const isSideMissing = !trade.side;
 
               return (
                 <div key={trade.id} className="p-4 border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--text-secondary)] transition-colors group">
                   <div className="flex justify-between mb-2">
                      <div className="flex gap-2 items-center">
-                       <span className="text-[10px] font-semibold uppercase tracking-[0.08em] px-2 py-0.5 bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-subtle)]">
-                          {trade.side.toUpperCase()}
+                       <span
+                         className={`text-[10px] font-semibold uppercase tracking-[0.08em] px-2 py-0.5 bg-[var(--bg-input)] border border-[var(--border-subtle)] ${
+                           isSideMissing ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'
+                         }`}
+                         title={isSideMissing ? 'Side missing' : undefined}
+                       >
+                          {sideLabel}
                        </span>
                        <span className="font-semibold text-[var(--text-primary)] font-mono-terminal">
                          {trade.instrument}

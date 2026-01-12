@@ -61,15 +61,32 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
 
   const fetchRecorderState = () =>
     new Promise<{ state?: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'; tradeId?: string | null } | null>((resolve) => {
-      chrome.runtime.sendMessage({ type: 'CMD_GET_RECORDER_STATE' }, (response) => {
+      chrome.runtime.sendMessage(
+        { type: 'CMD_GET_RECORDER_STATE' },
+        (response: { state?: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'; tradeId?: string | null } | null) => {
         const lastError = chrome.runtime.lastError;
         if (lastError) {
           resolve(null);
           return;
         }
         resolve(response ?? null);
-      });
+        }
+      );
     });
+
+  const isCapturableUrl = (url?: string) => {
+    if (!url) return false;
+    const restrictedPrefixes = [
+      'chrome://',
+      'chrome-extension://',
+      'chrome-search://',
+      'chrome-untrusted://',
+      'edge://',
+      'devtools://',
+      'about:'
+    ];
+    return !restrictedPrefixes.some((prefix) => url.startsWith(prefix));
+  };
 
   // 1. Listen for Recorder Updates from Service Worker
   useEffect(() => {
@@ -302,12 +319,18 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
       setActiveTempKey(null);
       onMediaStateChange?.('none');
       setStartPending(true);
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs: Array<{ id?: number; url?: string }>) => {
         const activeTab = tabs[0];
         if (!activeTab?.id) {
           setStartPending(false);
           setStatusMsg('!! NO ACTIVE TAB FOUND !!');
           onBanner?.('error', 'No active tab found for recording.');
+          return;
+        }
+        if (!isCapturableUrl(activeTab.url)) {
+          setStartPending(false);
+          setStatusMsg('!! TAB NOT CAPTURABLE !!');
+          onBanner?.('error', 'Cannot record this tab. Open a normal http/https page.');
           return;
         }
         chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (streamId: string) => {

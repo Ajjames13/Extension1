@@ -34,6 +34,11 @@ async function startRecording(streamId: string, tradeId: string) {
     logRecorder('start_ignored', { reason: 'already_recording', tradeId });
     return;
   }
+  if (!streamId) {
+    chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID' });
+    logRecorder('stream_error', { tradeId, error: 'MISSING_STREAM_ID' });
+    return;
+  }
   
   const statusEl = document.getElementById('status');
   if (statusEl) statusEl.innerText = 'RECORDING...';
@@ -52,7 +57,9 @@ async function startRecording(streamId: string, tradeId: string) {
 
     activeStream = stream;
     logRecorder('stream_obtained', { tradeId });
-    recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' });
+    const mimeType = selectRecorderMimeType();
+    logRecorder('mime_selected', { tradeId, mimeType: mimeType ?? 'default' });
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
     dataChunks = [];
 
     recorder.ondataavailable = (e) => {
@@ -70,15 +77,21 @@ async function startRecording(streamId: string, tradeId: string) {
     recorder.start(500);
 
   } catch (err) {
-    console.error('>> RECORDER ERROR:', err);
-    chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'STREAM_FAILED' });
-    logRecorder('stream_error', { tradeId, error: String(err) });
+    const error = err as { name?: string; message?: string; constraint?: string };
+    const detail = {
+      name: error?.name,
+      message: error?.message,
+      constraint: error?.constraint
+    };
+    console.error('>> RECORDER ERROR:', detail, err);
+    chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'STREAM_FAILED', detail });
+    logRecorder('stream_error', { tradeId, ...detail });
   }
 }
 
 async function stopRecording(tradeId: string) {
-  if (!recorder || !isRecording) {
-    logRecorder('stop_ignored', { reason: 'not_recording', tradeId });
+  if (!recorder && !activeStream) {
+    logRecorder('stop_ignored', { reason: 'no_recorder', tradeId });
     return;
   }
 
@@ -86,7 +99,11 @@ async function stopRecording(tradeId: string) {
   if (statusEl) statusEl.innerText = 'PROCESSING...';
 
   sendStatus('STOPPING', { tradeId });
-  logRecorder('stop_requested', { tradeId });
+  logRecorder('stop_requested', {
+    tradeId,
+    recorderState: recorder?.state ?? 'none',
+    isRecording
+  });
 
   const stopped = new Promise<void>((resolve) => {
     if (!recorder) {
@@ -94,7 +111,25 @@ async function stopRecording(tradeId: string) {
       return;
     }
     recorder.onstop = () => resolve();
-    recorder.stop();
+    recorder.onerror = (event) => {
+      const error = (event as MediaRecorderErrorEvent).error;
+      logRecorder('recorder_stop_error', {
+        tradeId,
+        name: error?.name,
+        message: error?.message
+      });
+      resolve();
+    };
+    if (recorder.state === 'inactive') {
+      resolve();
+      return;
+    }
+    try {
+      recorder.stop();
+    } catch (err) {
+      logRecorder('recorder_stop_exception', { tradeId, error: String(err) });
+      resolve();
+    }
   });
 
   await stopped;
@@ -183,4 +218,15 @@ const generateThumbnail = async (blob: Blob) => {
   } finally {
     URL.revokeObjectURL(url);
   }
+};
+
+const selectRecorderMimeType = () => {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  for (const candidate of candidates) {
+    if (MediaRecorder.isTypeSupported(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
 };

@@ -13,7 +13,12 @@ import {
   getPopupPreferences,
   savePopupPreferences
 } from "../../storage/popupPreferencesStore";
-import { getLibraryEntry, requestLibraryEntry } from "../../storage/libraryStore";
+import {
+  getLibraryEntry,
+  getLibraryPermissionState,
+  isFileSystemAccessSupported,
+  requestLibraryEntry
+} from "../../storage/libraryStore";
 import { updateTradeRecord } from "../../storage/tradeStore";
 import "./SettingsPage.css";
 
@@ -44,7 +49,7 @@ export const SettingsPage = () => {
   );
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
   const [libraryStatus, setLibraryStatus] = useState<
-    "checking" | "missing" | "needs_permission" | "ready"
+    "checking" | "missing" | "needs_permission" | "ready" | "unsupported"
   >("checking");
   const [libraryName, setLibraryName] = useState<string | null>(null);
   const [cacheSummary, setCacheSummary] = useState({ count: 0, sizeBytes: 0 });
@@ -53,14 +58,19 @@ export const SettingsPage = () => {
   const indexedDbVersion = useMemo(() => db.verno, []);
 
   const loadStorageStatus = async () => {
-    const entry = await getLibraryEntry();
-    if (!entry) {
-      setLibraryStatus("missing");
+    if (!isFileSystemAccessSupported()) {
+      setLibraryStatus("unsupported");
       setLibraryName(null);
     } else {
-      const permission = await entry.handle.queryPermission({ mode: "readwrite" });
-      setLibraryStatus(permission === "granted" ? "ready" : "needs_permission");
-      setLibraryName(entry.name || "Library");
+      const entry = await getLibraryEntry();
+      if (!entry) {
+        setLibraryStatus("missing");
+        setLibraryName(null);
+      } else {
+        const permission = await getLibraryPermissionState(entry);
+        setLibraryStatus(permission === "granted" || permission === "unknown" ? "ready" : "needs_permission");
+        setLibraryName(entry.name || "Library");
+      }
     }
 
     const all = await db.tempMedia.toArray();
@@ -193,6 +203,11 @@ export const SettingsPage = () => {
 
   const handleReconnectLibrary = async () => {
     setStatusMessage(null);
+    if (!isFileSystemAccessSupported()) {
+      setLibraryStatus("unsupported");
+      setStatusMessage("File system access is not supported in this browser.");
+      return;
+    }
     try {
       const entry = await requestLibraryEntry();
       if (!entry) {
@@ -407,6 +422,8 @@ export const SettingsPage = () => {
                       ? "Permission required"
                       : libraryStatus === "missing"
                         ? "Not set (export required to set)"
+                        : libraryStatus === "unsupported"
+                          ? "Not supported in this browser"
                         : "Checking..."}
                 </div>
               </div>
@@ -417,8 +434,17 @@ export const SettingsPage = () => {
                 </div>
               </div>
             </div>
+            {libraryStatus === "unsupported" && (
+              <div className="text-xs text-[var(--danger-red)] font-mono-terminal">
+                File System Access API unavailable. Export requires a supported desktop browser.
+              </div>
+            )}
             <div className="settings-page__row">
-              <button type="button" onClick={handleReconnectLibrary}>
+              <button
+                type="button"
+                onClick={handleReconnectLibrary}
+                disabled={libraryStatus === "unsupported"}
+              >
                 Reconnect library
               </button>
               <button
