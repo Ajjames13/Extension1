@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { db, Trade, Clip } from '../../storage/db';
 import { videoProcessor } from '../../services/ffmpeg';
 import { TerminalButton } from '../ui/TerminalButton';
@@ -28,13 +28,22 @@ export const VideoEditor: React.FC = () => {
         const c = await db.clips.get(t.clipId);
         if (c) {
            setClip(c);
-           setVideoUrl(URL.createObjectURL(c.blob));
+           const nextUrl = URL.createObjectURL(c.blob);
+           setVideoUrl(nextUrl);
            setStatus('READY');
         }
       }
     };
     loadData();
   }, []);
+  
+  useEffect(() => {
+    return () => {
+      if (videoUrl) {
+        URL.revokeObjectURL(videoUrl);
+      }
+    };
+  }, [videoUrl]);
 
   const handleExport = async () => {
     if (!clip) return;
@@ -57,7 +66,11 @@ export const VideoEditor: React.FC = () => {
       const a = document.createElement('a');
       a.href = url;
       a.download = `Trade_${trade?.instrument}_${exportPreset}.mp4`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       
       setStatus('DONE');
     } catch (e) {

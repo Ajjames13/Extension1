@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../storage/db';
 import { TerminalButton } from '../ui/TerminalButton';
@@ -8,8 +8,14 @@ export const ChecklistEditor: React.FC = () => {
   // 1. Data: Fetch all checklist items, sorted by order
   const items = useLiveQuery(() => db.checklist.orderBy('order').toArray());
 
+  const CHECKLIST_STATE_KEY = 'extension1_checklist_state';
+  const CHECKLIST_COMPLETE_KEY = 'extension1_checklist_date';
+
+  const getTodayString = () => new Date().toISOString().split('T')[0];
+
   // 2. State: Local selection for the current trade session
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [isChecklistComplete, setIsChecklistComplete] = useState(false);
   
   // 3. State: Edit Mode toggles the management UI
   const [isEditMode, setIsEditMode] = useState(false);
@@ -31,6 +37,46 @@ export const ChecklistEditor: React.FC = () => {
     seedDefaults();
   }, []);
 
+  useEffect(() => {
+    const today = getTodayString();
+    const savedCompleteDate = localStorage.getItem(CHECKLIST_COMPLETE_KEY);
+    setIsChecklistComplete(savedCompleteDate === today);
+
+    const saved = localStorage.getItem(CHECKLIST_STATE_KEY);
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved) as { date: string; selectedIds: number[] };
+      if (parsed.date !== today) {
+        localStorage.removeItem(CHECKLIST_STATE_KEY);
+        return;
+      }
+      const next = new Set(parsed.selectedIds);
+      setSelectedIds(next);
+    } catch (error) {
+      console.warn('Unable to parse checklist state.', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!items) return;
+    const validIds = new Set(items.map((item) => item.id).filter(Boolean) as number[]);
+    setSelectedIds((prev) => {
+      const next = new Set<number>();
+      prev.forEach((id) => {
+        if (validIds.has(id)) next.add(id);
+      });
+      return next;
+    });
+  }, [items]);
+
+  const persistSelection = (next: Set<number>) => {
+    const today = getTodayString();
+    localStorage.setItem(
+      CHECKLIST_STATE_KEY,
+      JSON.stringify({ date: today, selectedIds: Array.from(next) })
+    );
+  };
+
   // Handlers
   const toggleSelection = (id: number) => {
     if (isEditMode) return; // Prevent toggling while editing
@@ -38,6 +84,7 @@ export const ChecklistEditor: React.FC = () => {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setSelectedIds(next);
+    persistSelection(next);
   };
 
   const addItem = async () => {
@@ -56,6 +103,21 @@ export const ChecklistEditor: React.FC = () => {
   };
 
   const allSelected = items && items.length > 0 && items.every(i => i.id && selectedIds.has(i.id));
+  const readyCount = useMemo(() => selectedIds.size, [selectedIds]);
+
+  const handleMarkComplete = () => {
+    const today = getTodayString();
+    localStorage.setItem(CHECKLIST_COMPLETE_KEY, today);
+    setIsChecklistComplete(true);
+  };
+
+  const handleResetChecklist = () => {
+    localStorage.removeItem(CHECKLIST_COMPLETE_KEY);
+    setIsChecklistComplete(false);
+    const cleared = new Set<number>();
+    setSelectedIds(cleared);
+    persistSelection(cleared);
+  };
 
   return (
     <div className="flex flex-col gap-4 p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -67,7 +129,7 @@ export const ChecklistEditor: React.FC = () => {
         <div className="flex gap-2 items-center">
           {!isEditMode && (
              <span className="text-xs font-mono-terminal text-[var(--text-muted)]">
-               {selectedIds.size}/{items?.length || 0} READY
+               {readyCount}/{items?.length || 0} READY
              </span>
           )}
           <button 
@@ -141,11 +203,33 @@ export const ChecklistEditor: React.FC = () => {
       </div>
 
       {/* Footer: System Status */}
+      {isChecklistComplete && !isEditMode && (
+        <div className="mt-1 text-center">
+          <div className="text-[10px] font-mono-terminal text-[var(--success-green)]">
+            CHECKLIST COMPLETE FOR TODAY
+          </div>
+          <button
+            type="button"
+            onClick={handleResetChecklist}
+            className="text-[10px] font-mono-terminal text-[var(--text-muted)] hover:text-white"
+          >
+            Reset for today
+          </button>
+        </div>
+      )}
+
       {!isEditMode && allSelected && items && items.length > 0 && (
         <div className="mt-1 text-center">
           <span className="text-xs font-mono-terminal text-[var(--success-green)] animate-pulse bg-[rgba(16,185,129,0.1)] px-2 py-1 border border-[var(--success-green)]">
              SYSTEM READY FOR EXECUTION 
           </span>
+          {!isChecklistComplete && (
+            <div className="mt-2">
+              <TerminalButton onClick={handleMarkComplete} size="sm">
+                Confirm Checklist Complete
+              </TerminalButton>
+            </div>
+          )}
         </div>
       )}
     </div>

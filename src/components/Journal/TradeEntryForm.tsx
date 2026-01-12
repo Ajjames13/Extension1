@@ -43,17 +43,36 @@ export const TradeEntryForm: React.FC = () => {
   }, []);
 
   // 2. Toggle Recording
-  const handleRecordToggle = () => {
+  const handleRecordToggle = async () => {
     if (recordingState === 'IDLE') {
       // Start
+      const tradeId = currentTradeId;
       if (!instrument) {
-        setStatusMsg('!! SELECT INSTRUMENT BEFORE RECORDING !!');
-        return;
+        setStatusMsg('>> RECORDING WITHOUT INSTRUMENT (FILL LATER)');
       }
       setRecordingState('COUNTDOWN');
+      try {
+        const placeholderTrade: Trade = {
+          id: tradeId,
+          createdAt: Date.now(),
+          instrument: instrument.trim() ? instrument.toUpperCase() : 'UNASSIGNED',
+          side,
+          setupTag: setupTag || 'Uncategorized',
+          sessionLabel: sessionLabel || 'General',
+          stopLossPrice: stopPrice === '' ? undefined : stopPrice,
+          stopLossReason: stopReason || undefined,
+          confidenceScore: confidence,
+          notes,
+          clipStatus: 'recording'
+        };
+        await db.trades.put(placeholderTrade);
+      } catch (error) {
+        console.error(error);
+        setStatusMsg('!! ERROR CREATING TRADE SHELL !!');
+      }
       chrome.runtime.sendMessage({ 
         type: 'CMD_START_TRADE', 
-        tradeId: currentTradeId 
+        tradeId: tradeId 
       });
     } else if (recordingState === 'RECORDING') {
       // Stop
@@ -72,20 +91,21 @@ export const TradeEntryForm: React.FC = () => {
     setIsSubmitting(true);
     
     try {
+      const existingTrade = await db.trades.get(currentTradeId);
       const newTrade: Trade = {
         id: currentTradeId, // Use the ID we tracked for recording
-        createdAt: Date.now(),
-        instrument: instrument.toUpperCase(),
+        createdAt: existingTrade?.createdAt ?? Date.now(),
+        instrument: instrument.trim() ? instrument.toUpperCase() : (existingTrade?.instrument || 'UNASSIGNED'),
         side,
-        setupTag: setupTag || 'Uncategorized',
-        sessionLabel: sessionLabel || 'General',
+        setupTag: setupTag || existingTrade?.setupTag || 'Uncategorized',
+        sessionLabel: sessionLabel || existingTrade?.sessionLabel || 'General',
         stopLossPrice: stopPrice === '' ? undefined : stopPrice,
         stopLossReason: stopReason,
         confidenceScore: confidence,
         notes,
         // Link the clip if we just recorded one, or if one was linked in background
-        clipId: activeClipId || undefined, 
-        clipStatus: activeClipId ? 'ready' : 'none',
+        clipId: activeClipId || existingTrade?.clipId || undefined, 
+        clipStatus: activeClipId ? 'ready' : existingTrade?.clipStatus || 'none',
       };
 
       await db.trades.put(newTrade); // Use put to upsert (in case recorder created the entry placeholder)
