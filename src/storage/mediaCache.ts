@@ -1,4 +1,5 @@
 import { db } from './db';
+import { updateTradeRecord } from './tradeStore';
 
 const TEMP_MEDIA_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 const TEMP_MEDIA_MAX_BYTES = 250 * 1024 * 1024;
@@ -44,10 +45,14 @@ const markMissingTempMedia = async (existingKeys: Set<string> = new Set()) => {
   const updates = tempTrades
     .filter((trade) => !trade.temp_media_key || !existingKeys.has(trade.temp_media_key))
     .map((trade) =>
-      db.trades.update(trade.id, {
-        media_state: 'expired',
-        temp_media_key: undefined
-      })
+      updateTradeRecord(
+        trade.id,
+        {
+          media_state: 'expired',
+          temp_media_key: undefined
+        },
+        'MEDIA_UPDATED'
+      )
     );
   await Promise.all(updates);
 };

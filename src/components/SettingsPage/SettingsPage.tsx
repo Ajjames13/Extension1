@@ -14,6 +14,7 @@ import {
   savePopupPreferences
 } from "../../storage/popupPreferencesStore";
 import { getLibraryEntry, requestLibraryEntry } from "../../storage/libraryStore";
+import { updateTradeRecord } from "../../storage/tradeStore";
 import "./SettingsPage.css";
 
 const createId = () =>
@@ -217,7 +218,11 @@ export const SettingsPage = () => {
       const tempTrades = await db.trades.where("media_state").equals("temp").toArray();
       await Promise.all(
         tempTrades.map((trade) =>
-          db.trades.update(trade.id, { media_state: "expired", temp_media_key: undefined })
+          updateTradeRecord(
+            trade.id,
+            { media_state: "expired", temp_media_key: undefined },
+            "MEDIA_UPDATED"
+          )
         )
       );
       await loadStorageStatus();

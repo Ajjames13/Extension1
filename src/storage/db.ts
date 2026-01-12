@@ -24,6 +24,12 @@ export interface Trade {
   notes?: string;
   committedAt?: number;
   outcomeUpdatedAt?: number;
+  commit_state?: 'draft' | 'committed';
+  updatedAt?: number;
+  checklist?: {
+    items: Array<{ id: number; label: string; checked: boolean }>;
+    complete: boolean;
+  };
 
   // Media Linkage (Model A)
   clipId?: string; // Foreign key to clips.id

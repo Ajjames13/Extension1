@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { db, Trade } from '../../storage/db';
+import { updateTradeRecord } from '../../storage/tradeStore';
 import { TerminalButton } from '../ui/TerminalButton';
 
 interface DayDetailProps {
@@ -76,13 +77,21 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
       if (mediaState === 'temp') {
         if (!trade.temp_media_key) {
           setPreviewError('TEMP media missing.');
-          await db.trades.update(trade.id, { media_state: 'expired', temp_media_key: undefined });
+          await updateTradeRecord(
+            trade.id,
+            { media_state: 'expired', temp_media_key: undefined },
+            'MEDIA_UPDATED'
+          );
           return;
         }
         const tempMedia = await db.tempMedia.get(trade.temp_media_key);
         if (!tempMedia) {
           setPreviewError('TEMP media missing.');
-          await db.trades.update(trade.id, { media_state: 'expired', temp_media_key: undefined });
+          await updateTradeRecord(
+            trade.id,
+            { media_state: 'expired', temp_media_key: undefined },
+            'MEDIA_UPDATED'
+          );
           return;
         }
         const url = URL.createObjectURL(tempMedia.blob);
@@ -157,7 +166,7 @@ export const DayDetail: React.FC<DayDetailProps> = ({ dateStr, trades, onClose }
     const nextWinLoss = outcomeDraft.winLoss
       ? (outcomeDraft.winLoss as Trade["winLoss"])
       : undefined;
-    await db.trades.update(tradeId, {
+    await updateTradeRecord(tradeId, {
       exitPrice: nextExit,
       pnl: nextPnl,
       winLoss: nextWinLoss,

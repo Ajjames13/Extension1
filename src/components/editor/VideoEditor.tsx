@@ -1,14 +1,15 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryEntry } from '../../storage/db';
 import { db, Trade } from '../../storage/db';
 import { settingsStore } from '../../storage/settingsStore';
 import { ensureLibraryEntry, getLibraryEntry, requestLibraryEntry } from '../../storage/libraryStore';
 import { readLibraryFileBlob, writeLibraryBundle } from '../../storage/libraryWriter';
+import { updateTradeRecord } from '../../storage/tradeStore';
 import { generateThumbnail, getVideoDuration } from '../../shared/mediaUtils';
+import { emitExportProgress, emitSyncError, subscribeTradeEvents } from '../../shared/tradeSync';
 import { videoProcessor } from '../../services/ffmpeg';
 import { TerminalButton } from '../ui/TerminalButton';
 
-type WizardStep = 'LIBRARY' | 'PREVIEW' | 'TIMING' | 'CAPTIONS' | 'EXPORT';
 type BannerLevel = 'info' | 'success' | 'warn' | 'error';
 
 type SourceOrigin = 'temp' | 'clip' | 'library_raw';
@@ -56,7 +57,6 @@ export const VideoEditor: React.FC = () => {
   const [libraryEntry, setLibraryEntry] = useState<LibraryEntry | null>(null);
   const [libraryStatus, setLibraryStatus] = useState<'checking' | 'missing' | 'needs_permission' | 'ready'>('checking');
 
-  const [step, setStep] = useState<WizardStep>('LIBRARY');
   const [banner, setBanner] = useState<{ level: BannerLevel; message: string } | null>(null);
 
   const [exportPreset, setExportPreset] = useState<'9:16' | '16:9' | '4:5'>('9:16');
@@ -69,8 +69,8 @@ export const VideoEditor: React.FC = () => {
   const [exportStatus, setExportStatus] = useState<ExportStatus>('IDLE');
   const [progress, setProgress] = useState(0);
   const [exportPreviewUrl, setExportPreviewUrl] = useState<string | null>(null);
-
-  const steps: WizardStep[] = ['LIBRARY', 'PREVIEW', 'TIMING', 'CAPTIONS', 'EXPORT'];
+  const tradeDraftRef = useRef<Partial<Trade>>({});
+  const tradeDraftTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -125,15 +125,6 @@ export const VideoEditor: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (libraryStatus === 'ready' && step === 'LIBRARY') {
-      setStep('PREVIEW');
-    }
-    if (libraryStatus !== 'ready' && step !== 'LIBRARY') {
-      setStep('LIBRARY');
-    }
-  }, [libraryStatus, step]);
-
-  useEffect(() => {
     let isMounted = true;
 
     const loadTrade = async () => {
@@ -161,6 +152,56 @@ export const VideoEditor: React.FC = () => {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!trade?.id) return;
+    const unsubscribe = subscribeTradeEvents((event) => {
+      if (event.type !== 'TRADE_UPDATED' && event.type !== 'MEDIA_UPDATED') return;
+      if (event.tradeId !== trade.id) return;
+      db.trades.get(trade.id).then((record) => {
+        if (record) setTrade(record);
+      });
+    });
+    return unsubscribe;
+  }, [trade?.id]);
+
+  useEffect(() => {
+    if (!trade?.export_profile) return;
+    const profile = trade.export_profile as Record<string, any>;
+    const trimStart =
+      typeof profile.trimStartSec === 'number'
+        ? profile.trimStartSec
+        : typeof profile.trim_start_ms === 'number'
+          ? profile.trim_start_ms / 1000
+          : undefined;
+    const trimEnd =
+      typeof profile.trimEndSec === 'number'
+        ? profile.trimEndSec
+        : typeof profile.trim_end_ms === 'number'
+          ? profile.trim_end_ms / 1000
+          : undefined;
+    const finalLength =
+      typeof profile.finalLengthSec === 'number'
+        ? profile.finalLengthSec
+        : typeof profile.final_length_sec === 'number'
+          ? profile.final_length_sec
+          : undefined;
+    const preset =
+      (profile.preset as '9:16' | '16:9' | '4:5' | undefined) ??
+      (profile.aspect_ratio_preset as '9:16' | '16:9' | '4:5' | undefined);
+    const captionFields =
+      Array.isArray(profile.captionsFields)
+        ? profile.captionsFields
+        : Array.isArray(profile.captions_fields)
+          ? profile.captions_fields
+          : undefined;
+
+    if (typeof trimStart === 'number') setTrimStartSec(trimStart);
+    if (typeof trimEnd === 'number') setTrimEndSec(trimEnd);
+    if (typeof finalLength === 'number') setFinalLengthSec(finalLength);
+    if (preset) setExportPreset(preset);
+    if (captionFields && captionFields.length > 0) setCaptions(captionFields);
+  }, [trade?.export_profile]);
 
   useEffect(() => {
     let isMounted = true;
@@ -223,6 +264,21 @@ export const VideoEditor: React.FC = () => {
   }, [trade, libraryStatus, libraryEntry]);
 
   useEffect(() => {
+    if (!trade?.library_paths?.export) return;
+    if (!libraryEntry || libraryStatus !== 'ready') return;
+    if (exportPreviewUrl) return;
+    let isMounted = true;
+    readLibraryFileBlob(libraryEntry, trade.library_paths.export).then((file) => {
+      if (!isMounted) return;
+      const url = URL.createObjectURL(file);
+      setExportPreviewUrl(url);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [trade?.library_paths?.export, libraryEntry, libraryStatus, exportPreviewUrl]);
+
+  useEffect(() => {
     if (!sourceBlob) {
       setPreviewUrl('');
       return;
@@ -242,6 +298,14 @@ export const VideoEditor: React.FC = () => {
     };
   }, [exportPreviewUrl]);
 
+  useEffect(() => {
+    return () => {
+      if (tradeDraftTimerRef.current) {
+        window.clearTimeout(tradeDraftTimerRef.current);
+      }
+    };
+  }, []);
+
   const trimmedDuration = useMemo(() => {
     const raw = sourceDuration || 0;
     return Math.max(0, raw - Math.max(0, trimStartSec) - Math.max(0, trimEndSec));
@@ -253,11 +317,92 @@ export const VideoEditor: React.FC = () => {
     return trimmedDuration / finalValue;
   }, [finalLengthSec, trimmedDuration]);
 
-  const updateTrade = async (changes: Partial<Trade>) => {
+  const updateTrade = async (changes: Partial<Trade>, eventType: 'TRADE_UPDATED' | 'MEDIA_UPDATED' = 'TRADE_UPDATED') => {
     if (!trade) return;
-    await db.trades.update(trade.id, changes);
-    setTrade((prev) => (prev ? { ...prev, ...changes } : prev));
+    const updatedAt = await updateTradeRecord(trade.id, changes, eventType);
+    setTrade((prev) => (prev ? { ...prev, ...changes, updatedAt } : prev));
   };
+
+  const flushTradeDraft = () => {
+    if (!trade) return;
+    if (tradeDraftTimerRef.current) {
+      window.clearTimeout(tradeDraftTimerRef.current);
+      tradeDraftTimerRef.current = null;
+    }
+    const pending = tradeDraftRef.current;
+    if (Object.keys(pending).length === 0) return;
+    tradeDraftRef.current = {};
+    updateTradeRecord(trade.id, pending);
+  };
+
+  const scheduleTradeDraft = (changes: Partial<Trade>) => {
+    if (!trade) return;
+    setTrade((prev) => (prev ? { ...prev, ...changes } : prev));
+    tradeDraftRef.current = { ...tradeDraftRef.current, ...changes };
+    if (tradeDraftTimerRef.current) {
+      window.clearTimeout(tradeDraftTimerRef.current);
+    }
+    tradeDraftTimerRef.current = window.setTimeout(() => {
+      flushTradeDraft();
+    }, 500);
+  };
+
+  const applyImmediateTradeUpdate = (changes: Partial<Trade>) => {
+    if (!trade) return;
+    setTrade((prev) => (prev ? { ...prev, ...changes } : prev));
+    updateTradeRecord(trade.id, changes);
+  };
+
+  const buildExportProfileDraft = (overrides?: Partial<{
+    trimStartSec: number;
+    trimEndSec: number;
+    finalLengthSec: number | '';
+    preset: '9:16' | '16:9' | '4:5';
+    captionsFields: string[];
+  }>) => {
+    const nextTrimStart = overrides?.trimStartSec ?? trimStartSec;
+    const nextTrimEnd = overrides?.trimEndSec ?? trimEndSec;
+    const nextFinalRaw = overrides?.finalLengthSec ?? finalLengthSec;
+    const nextFinal = typeof nextFinalRaw === 'number' ? nextFinalRaw : Number(nextFinalRaw || 0);
+    const nextPreset = overrides?.preset ?? exportPreset;
+    const nextCaptions = overrides?.captionsFields ?? captions;
+    const rawDuration = sourceDuration || 0;
+    const trimmed = Math.max(0, rawDuration - Math.max(0, nextTrimStart) - Math.max(0, nextTrimEnd));
+    const speed = nextFinal > 0 ? trimmed / nextFinal : 0;
+
+    return {
+      trimStartSec: Math.max(0, nextTrimStart),
+      trimEndSec: Math.max(0, nextTrimEnd),
+      finalLengthSec: nextFinal,
+      computedSpeed: speed,
+      preset: nextPreset,
+      captionsFields: nextCaptions,
+      rawDurationSec: rawDuration,
+      trimmedDurationSec: trimmed,
+      updatedAt: new Date().toISOString()
+    };
+  };
+
+  const flushExportProfile = (overrides?: Partial<{
+    trimStartSec: number;
+    trimEndSec: number;
+    finalLengthSec: number | '';
+    preset: '9:16' | '16:9' | '4:5';
+    captionsFields: string[];
+  }>) => {
+    if (!trade) return;
+    updateTradeRecord(trade.id, { export_profile: buildExportProfileDraft(overrides) });
+  };
+
+  useEffect(() => {
+    if (!trade?.id) return;
+    const timer = window.setTimeout(() => {
+      updateTradeRecord(trade.id, { export_profile: buildExportProfileDraft() });
+    }, 500);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [trade?.id, trimStartSec, trimEndSec, finalLengthSec, exportPreset, captions, sourceDuration]);
 
   const handleLibrarySelect = async () => {
     try {
@@ -284,8 +429,9 @@ export const VideoEditor: React.FC = () => {
     }
   };
 
-  const validateTiming = () => {
-    const finalValue = typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
+    const validateTiming = () => {
+      const finalValue =
+        typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
     if (!finalValue || finalValue <= 0) {
       setFinalLengthError('Final Video Length is required.');
       return false;
@@ -300,15 +446,16 @@ export const VideoEditor: React.FC = () => {
 
   const buildExportProfile = (rawDuration: number, finalValue: number) => {
     return {
-      trimStartSec: Math.max(0, trimStartSec),
-      trimEndSec: Math.max(0, trimEndSec),
-      finalLengthSec: finalValue,
-      computedSpeed,
-      preset: exportPreset,
-      captionsFields: captions,
+      ...buildExportProfileDraft({
+        trimStartSec,
+        trimEndSec,
+        finalLengthSec: finalValue,
+        preset: exportPreset,
+        captionsFields: captions
+      }),
       rawDurationSec: rawDuration,
       trimmedDurationSec: trimmedDuration,
-      updatedAt: new Date().toISOString()
+      computedSpeed
     };
   };
 
@@ -342,14 +489,14 @@ export const VideoEditor: React.FC = () => {
     setExportStatus('PROCESSING');
     setProgress(0);
 
-    const finalValue = typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
+      const finalValue =
+        typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
 
     try {
       const entry = await ensureLibraryEntry();
       if (!entry) {
         setBanner({ level: 'warn', message: 'Library not set. Export canceled.' });
         setExportStatus('IDLE');
-        setStep('LIBRARY');
         return;
       }
 
@@ -378,7 +525,7 @@ export const VideoEditor: React.FC = () => {
           trade,
           metadata: buildMetadata(libraryPaths, exportProfile, 'library_raw')
         });
-        await updateTrade({ library_paths: libraryPaths, media_state: 'library_raw' });
+        await updateTrade({ library_paths: libraryPaths, media_state: 'library_raw' }, 'MEDIA_UPDATED');
       }
 
       const trimStart = Math.max(0, trimStartSec);
@@ -388,7 +535,11 @@ export const VideoEditor: React.FC = () => {
       const exportBlob = await videoProcessor.processClip(
         sourceBlob,
         { trimStart, trimEnd, speed, preset: exportPreset },
-        (prog) => setProgress(Math.round(prog * 100))
+        (prog) => {
+          const pct = Math.round(prog * 100);
+          setProgress(pct);
+          emitExportProgress(trade.id, pct, 'RENDER');
+        }
       );
 
       const exportMeta = buildMetadata(libraryPaths, exportProfile, 'export_ready');
@@ -405,7 +556,7 @@ export const VideoEditor: React.FC = () => {
         trade,
         metadata: buildMetadata(libraryPaths, exportProfile, 'export_ready')
       });
-      await updateTrade({ library_paths: libraryPaths, media_state: 'export_ready' });
+      await updateTrade({ library_paths: libraryPaths, media_state: 'export_ready' }, 'MEDIA_UPDATED');
 
       await settingsStore.updateSettings({
         lastExportPreset: exportPreset,
@@ -417,38 +568,61 @@ export const VideoEditor: React.FC = () => {
       setExportPreviewUrl(URL.createObjectURL(exportBlob));
     } catch (error: any) {
       setExportStatus('ERROR');
+      emitSyncError(trade.id, 'EXPORT_FAILED', error?.message || 'Unknown error');
       setBanner({ level: 'error', message: `Export failed: ${error?.message || 'Unknown error'}` });
     }
   };
 
-  const goNext = () => {
-    if (step === 'TIMING' && !validateTiming()) return;
-    const idx = steps.indexOf(step);
-    if (idx < steps.length - 1) setStep(steps[idx + 1]);
-  };
-
-  const goBack = () => {
-    const idx = steps.indexOf(step);
-    if (idx > 0) setStep(steps[idx - 1]);
+  const handleCommitExport = async () => {
+    if (!trade) return;
+    if (!validateTiming()) return;
+    flushTradeDraft();
+    flushExportProfile();
+    const now = Date.now();
+    if (trade.commit_state !== 'committed') {
+      await updateTradeRecord(trade.id, {
+        commit_state: 'committed',
+        committedAt: trade.committedAt ?? now
+      });
+      setTrade((prev) =>
+        prev
+          ? { ...prev, commit_state: 'committed', committedAt: prev.committedAt ?? now }
+          : prev
+      );
+    }
+    await handleExport();
   };
 
   const toggleCaption = (key: string) => {
-    setCaptions((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+    setCaptions((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      flushExportProfile({ captionsFields: next });
+      return next;
+    });
   };
 
   const mediaBadge = sourceOrigin ? sourceOrigin.replace('_', ' ').toUpperCase() : 'UNKNOWN';
   const progressLabel = exportStatus === 'PROCESSING' ? `${progress}%` : exportStatus;
+  const checklistComplete = trade?.checklist?.complete ?? false;
+  const requiredFieldsReady = Boolean(trade?.instrument) && Boolean(trade?.setupTag) && Boolean(trade?.side);
+  const mediaState = trade?.media_state ?? 'none';
+  const canCommitExport =
+    requiredFieldsReady &&
+    checklistComplete &&
+    (mediaState === 'temp' || mediaState === 'library_raw') &&
+    exportStatus !== 'PROCESSING';
+  const commitLabel = trade?.commit_state === 'committed' ? 'EXPORT' : 'COMMIT + EXPORT';
 
   return (
-    <div className="min-h-screen bg-[var(--bg-gunmetal)] text-[var(--text-primary)] p-4">
-      <div className="max-w-5xl mx-auto flex flex-col gap-4">
+    <div className="h-screen bg-[var(--bg-gunmetal)] text-[var(--text-primary)] p-4">
+      <div className="h-full flex flex-col gap-4">
         <header className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
           <div>
             <h1 className="text-[14px] font-semibold font-inter uppercase tracking-[0.08em]">
-              EXPORT WIZARD
+              PREVIEW WORKSPACE
             </h1>
             <p className="text-xs text-[var(--text-secondary)] font-mono-terminal">
-              {trade ? `${trade.instrument} // ${trade.setupTag}` : 'Loading trade...'}
+              {trade ? `${trade.instrument || '--'} // ${trade.setupTag || '--'}` : 'Loading trade...'}
             </p>
           </div>
           <div className="text-xs font-mono-terminal text-[var(--text-secondary)]">
@@ -465,218 +639,281 @@ export const VideoEditor: React.FC = () => {
           </div>
         )}
 
-        <div className="flex gap-2 text-[10px] font-mono-terminal uppercase tracking-[0.12em]">
-          {steps.map((item, index) => (
-            <div
-              key={item}
-              className={`px-2 py-1 border rounded-sm ${step === item ? 'border-[var(--nav-blue)] text-[var(--nav-blue)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'}`}
-            >
-              {index + 1}. {item}
-            </div>
-          ))}
-        </div>
-
         {loadError && (
           <div className="border border-[var(--danger-red)] bg-[rgba(255,0,0,0.05)] px-3 py-2 text-xs font-mono-terminal">
             {loadError}
           </div>
         )}
 
-        {step === 'LIBRARY' && (
-          <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-3">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Library Gate</div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Select a Library folder to store raw media, exports, and metadata. This is required before export.
-            </p>
-            <div className="flex items-center gap-3 text-xs font-mono-terminal">
-              <span>STATUS:</span>
-              <span className="text-[var(--text-secondary)]">
-                {libraryStatus === 'ready'
-                  ? `CONNECTED (${libraryEntry?.name || 'Library'})`
-                  : libraryStatus === 'needs_permission'
-                    ? 'PERMISSION REQUIRED'
-                    : libraryStatus === 'missing'
-                      ? 'NOT SET'
-                      : 'CHECKING'}
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <TerminalButton onClick={handleLibrarySelect} size="md" variant="primary">
-                CONNECT LIBRARY
-              </TerminalButton>
-              <TerminalButton onClick={() => window.close()} size="md" variant="ghost">
-                CANCEL
-              </TerminalButton>
-            </div>
-          </section>
-        )}
+        <div className="flex flex-1 flex-col gap-4 overflow-hidden lg:flex-row">
+          <div className="flex flex-1 flex-col gap-3 overflow-hidden">
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-3 flex-1">
+              <div className="flex items-center justify-between text-[10px] font-mono-terminal text-[var(--text-secondary)] uppercase tracking-[0.12em]">
+                <span>Preview // {mediaBadge}</span>
+                <span>RAW {formatDuration(sourceDuration)}</span>
+              </div>
+              {previewUrl ? (
+                <video
+                  src={previewUrl}
+                  controls
+                  className="w-full h-full max-h-[60vh] border border-[var(--border-subtle)] bg-black"
+                />
+              ) : (
+                <div className="text-xs text-[var(--text-muted)] font-mono-terminal">NO MEDIA LOADED</div>
+              )}
+            </section>
 
-        {step === 'PREVIEW' && (
-          <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Preview</div>
-                <div className="text-[10px] font-mono-terminal text-[var(--text-secondary)]">
-                  SOURCE: {mediaBadge} // RAW {formatDuration(sourceDuration)}
+            {exportPreviewUrl && (
+              <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 flex flex-col gap-2">
+                <div className="text-[10px] font-mono-terminal uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  Export Output
                 </div>
-              </div>
-              <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-                {trade?.id}
-              </div>
-            </div>
-            {previewUrl ? (
-              <video src={previewUrl} controls className="w-full max-h-[420px] border border-[var(--border-subtle)]" />
-            ) : (
-              <div className="text-xs text-[var(--text-muted)] font-mono-terminal">NO MEDIA LOADED</div>
+                <video src={exportPreviewUrl} controls className="w-full max-h-[260px] border border-[var(--border-subtle)]" />
+              </section>
             )}
-          </section>
-        )}
+          </div>
 
-        {step === 'TIMING' && (
-          <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-4">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Timing</div>
-            <div className="grid grid-cols-3 gap-3">
+          <div className="w-full lg:w-[360px] xl:w-[420px] flex flex-col gap-3 overflow-y-auto">
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-3">
+              <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Trade Log</div>
               <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
-                Trim Start (sec)
+                Instrument
                 <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={trimStartSec}
-                  onChange={(event) => setTrimStartSec(Number(event.target.value) || 0)}
-                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                  value={trade?.instrument || ''}
+                  onChange={(event) =>
+                    scheduleTradeDraft({ instrument: event.target.value.toUpperCase() })
+                  }
+                  onBlur={flushTradeDraft}
+                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1 uppercase"
                 />
               </label>
-              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
-                Trim End (sec)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={trimEndSec}
-                  onChange={(event) => setTrimEndSec(Number(event.target.value) || 0)}
-                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
-                />
-              </label>
-              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
-                Final Video Length (sec)
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={finalLengthSec}
-                  onChange={(event) => {
-                    setFinalLengthSec(normalizeNumberInput(event.target.value));
-                    setFinalLengthError(null);
-                  }}
-                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
-                />
-              </label>
-            </div>
-            <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-              Video will be sped up to fit this length.
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono-terminal">
-              <span>
-                Raw: {formatDuration(sourceDuration)} → Final: {formatDuration(typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0))}
-              </span>
-              <span>
-                {computedSpeed > 0 ? `${computedSpeed.toFixed(2)}x` : '--'}
-              </span>
-            </div>
-            {finalLengthError && (
-              <div className="text-xs text-[var(--danger-red)] font-mono-terminal">{finalLengthError}</div>
-            )}
-          </section>
-        )}
-
-        {step === 'CAPTIONS' && (
-          <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-4">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Captions</div>
-            <div className="grid grid-cols-2 gap-2">
-              {CAPTION_FIELDS.map((field) => (
+              <div className="grid grid-cols-2 gap-2">
                 <button
-                  key={field.key}
-                  onClick={() => toggleCaption(field.key)}
-                  className={`px-3 py-2 text-xs font-mono-terminal border text-left ${
-                    captions.includes(field.key)
-                      ? 'border-[var(--border-focus)] text-[var(--text-primary)] bg-[var(--bg-input)]'
-                      : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {field.label}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {step === 'EXPORT' && (
-          <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-4">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Export</div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['9:16', '16:9', '4:5'] as const).map((preset) => (
-                <button
-                  key={preset}
-                  onClick={() => setExportPreset(preset)}
+                  onClick={() => applyImmediateTradeUpdate({ side: 'Long' })}
                   className={`py-2 text-xs font-semibold border ${
-                    exportPreset === preset
+                    trade?.side === 'Long'
                       ? 'bg-[var(--bg-input)] border-[var(--border-focus)] text-[var(--text-primary)]'
                       : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
                   }`}
                 >
-                  {preset}
+                  LONG
                 </button>
-              ))}
-            </div>
-            <div className="flex items-center justify-between text-xs font-mono-terminal text-[var(--text-secondary)]">
-              <span>MEDIA: {mediaBadge}</span>
-              <span>FINAL: {formatDuration(typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0))}</span>
-            </div>
-            <div className="w-full h-2 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)]">
-              <div
-                className="h-full bg-[var(--nav-blue)]"
-                style={{ width: `${Math.min(progress, 100)}%` }}
-              />
-            </div>
-            {exportStatus === 'DONE' && exportPreviewUrl && (
-              <video src={exportPreviewUrl} controls className="w-full max-h-[300px] border border-[var(--border-subtle)]" />
-            )}
-            <div className="flex gap-2">
+                <button
+                  onClick={() => applyImmediateTradeUpdate({ side: 'Short' })}
+                  className={`py-2 text-xs font-semibold border ${
+                    trade?.side === 'Short'
+                      ? 'bg-[var(--bg-input)] border-[var(--border-focus)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  SHORT
+                </button>
+              </div>
+              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                Setup
+                <input
+                  value={trade?.setupTag || ''}
+                  onChange={(event) => scheduleTradeDraft({ setupTag: event.target.value })}
+                  onBlur={flushTradeDraft}
+                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                />
+              </label>
+              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                Session
+                <input
+                  value={trade?.sessionLabel || ''}
+                  onChange={(event) => scheduleTradeDraft({ sessionLabel: event.target.value })}
+                  onBlur={flushTradeDraft}
+                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                />
+              </label>
+              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                Confidence (1-10)
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={trade?.confidenceScore ?? 5}
+                  onChange={(event) =>
+                    applyImmediateTradeUpdate({ confidenceScore: Number(event.target.value) || 5 })
+                  }
+                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                />
+              </label>
+              <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                Notes
+                <textarea
+                  rows={4}
+                  value={trade?.notes || ''}
+                  onChange={(event) => scheduleTradeDraft({ notes: event.target.value })}
+                  onBlur={flushTradeDraft}
+                  className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-2"
+                />
+              </label>
+              <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+                Commit: {trade?.commit_state === 'committed' ? 'COMMITTED' : 'DRAFT'} -{' '}
+                {trade?.committedAt ? new Date(trade.committedAt).toLocaleString() : '--'}
+              </div>
+            </section>
+
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-3">
+              <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Checklist</div>
+              {trade?.checklist?.items?.length ? (
+                <div className="flex flex-col gap-1 text-xs font-mono-terminal">
+                  {trade.checklist.items.map((item) => (
+                    <div key={item.id} className="flex items-center gap-2">
+                      <span className="text-[var(--text-secondary)]">
+                        {item.checked ? '[?]' : '[ ]'}
+                      </span>
+                      <span>{item.label}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-xs text-[var(--text-muted)] font-mono-terminal">
+                  No checklist snapshot yet.
+                </div>
+              )}
+              <div className="text-[10px] font-mono-terminal text-[var(--text-secondary)]">
+                STATUS: {checklistComplete ? 'READY' : 'NOT READY'}
+              </div>
+            </section>
+
+            <section className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-4 flex flex-col gap-3">
+              <div className="text-[12px] font-semibold uppercase tracking-[0.08em]">Export Controls</div>
+              <div className="flex items-center justify-between text-xs font-mono-terminal text-[var(--text-secondary)]">
+                <span>
+                  Library:{' '}
+                  {libraryStatus === 'ready'
+                    ? `CONNECTED (${libraryEntry?.name || 'Library'})`
+                    : libraryStatus === 'needs_permission'
+                      ? 'PERMISSION REQUIRED'
+                      : libraryStatus === 'missing'
+                        ? 'NOT SET'
+                        : 'CHECKING'}
+                </span>
+                <button
+                  onClick={handleLibrarySelect}
+                  className="text-[10px] uppercase tracking-[0.12em] text-[var(--nav-blue)]"
+                >
+                  CONNECT
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                  Trim Start (sec)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={trimStartSec}
+                    onChange={(event) => setTrimStartSec(Number(event.target.value) || 0)}
+                    onBlur={() => flushExportProfile()}
+                    className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                  />
+                </label>
+                <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                  Trim End (sec)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={trimEndSec}
+                    onChange={(event) => setTrimEndSec(Number(event.target.value) || 0)}
+                    onBlur={() => flushExportProfile()}
+                    className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                  />
+                </label>
+                <label className="text-xs font-mono-terminal text-[var(--text-secondary)]">
+                  Final Video Length (sec)
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={finalLengthSec}
+                    onChange={(event) => {
+                      setFinalLengthSec(normalizeNumberInput(event.target.value));
+                      setFinalLengthError(null);
+                    }}
+                    onBlur={() => flushExportProfile()}
+                    className="mt-1 w-full bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)] px-2 py-1"
+                  />
+                </label>
+              </div>
+              <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+                Raw {formatDuration(sourceDuration)} {'->'} Final{' '}
+                  {formatDuration(
+                    typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0),
+                  )}{' '}
+                ({computedSpeed > 0 ? `${computedSpeed.toFixed(2)}x` : '--'})
+              </div>
+              {finalLengthError && (
+                <div className="text-xs text-[var(--danger-red)] font-mono-terminal">{finalLengthError}</div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                {(['9:16', '16:9', '4:5'] as const).map((preset) => (
+                  <button
+                    key={preset}
+                    onClick={() => {
+                      setExportPreset(preset);
+                      flushExportProfile({ preset });
+                    }}
+                    className={`py-2 text-xs font-semibold border ${
+                      exportPreset === preset
+                        ? 'bg-[var(--bg-input)] border-[var(--border-focus)] text-[var(--text-primary)]'
+                        : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {CAPTION_FIELDS.map((field) => (
+                  <button
+                    key={field.key}
+                    onClick={() => toggleCaption(field.key)}
+                    className={`px-3 py-2 text-xs font-mono-terminal border text-left ${
+                      captions.includes(field.key)
+                        ? 'border-[var(--border-focus)] text-[var(--text-primary)] bg-[var(--bg-input)]'
+                        : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {field.label}
+                  </button>
+                ))}
+              </div>
+              <div className="w-full h-2 bg-[var(--bg-gunmetal)] border border-[var(--border-subtle)]">
+                <div
+                  className="h-full bg-[var(--nav-blue)]"
+                  style={{ width: `${Math.min(progress, 100)}%` }}
+                />
+              </div>
               <TerminalButton
-                onClick={handleExport}
-                disabled={exportStatus === 'PROCESSING' || !sourceBlob}
+                onClick={handleCommitExport}
+                disabled={!canCommitExport || !sourceBlob}
                 size="md"
                 variant="primary"
+                className="w-full"
               >
-                {exportStatus === 'PROCESSING' ? 'EXPORTING...' : 'START EXPORT'}
+                {exportStatus === 'PROCESSING' ? 'EXPORTING...' : commitLabel}
               </TerminalButton>
-              <TerminalButton onClick={() => window.close()} size="md" variant="ghost">
-                CLOSE
-              </TerminalButton>
-            </div>
-          </section>
-        )}
-
-        <div className="flex items-center justify-between">
-          <div className="flex gap-2">
-            <TerminalButton onClick={goBack} size="sm" variant="secondary" disabled={step === 'LIBRARY'}>
-              BACK
-            </TerminalButton>
-            <TerminalButton
-              onClick={goNext}
-              size="sm"
-              variant="secondary"
-              disabled={step === 'EXPORT' || (step === 'LIBRARY' && libraryStatus !== 'ready')}
-            >
-              NEXT
-            </TerminalButton>
-          </div>
-          <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-            {trade ? `TRADE ${trade.id}` : ''}
+              {!checklistComplete && (
+                <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+                  Checklist must be complete to commit.
+                </div>
+              )}
+              {!requiredFieldsReady && (
+                <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+                  Instrument, direction, and setup are required.
+                </div>
+              )}
+            </section>
           </div>
         </div>
       </div>
     </div>
   );
 };
+
+

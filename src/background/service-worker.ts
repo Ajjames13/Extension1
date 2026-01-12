@@ -1,3 +1,5 @@
+import { emitRecorderState } from '../shared/tradeSync';
+
 // State Machine: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'
 type RecorderState = 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED';
 let currentState: RecorderState = 'IDLE';
@@ -23,6 +25,7 @@ const logRecorder = (event: string, detail?: Record<string, unknown>) => {
 };
 
 function setRecorderState(nextState: RecorderState) {
+  const tradeIdForEvent = activeTradeId;
   currentState = nextState;
   if (nextState === 'IDLE') {
     pendingStreamId = null;
@@ -34,6 +37,9 @@ function setRecorderState(nextState: RecorderState) {
     }
   }
   persistRecorderState();
+  if (tradeIdForEvent) {
+    emitRecorderState(tradeIdForEvent, nextState);
+  }
 }
 
 // Ensure offscreen document exists
@@ -146,5 +152,11 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
     console.error('>> RECORDER ERROR', msg.error);
     logRecorder('error', { error: msg.error, tradeId: activeTradeId });
     setRecorderState('IDLE');
+  }
+
+  if (msg.type === 'TRADE_SYNC_EVENT' && msg.event && !msg.forwarded) {
+    chrome.runtime.sendMessage({ type: 'TRADE_SYNC_EVENT', forwarded: true, event: msg.event }, () => {
+      void chrome.runtime.lastError;
+    });
   }
 });

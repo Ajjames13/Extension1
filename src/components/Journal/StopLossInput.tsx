@@ -7,6 +7,7 @@ interface StopLossInputProps {
   onPriceChange: (val: number | '') => void;
   onReasonChange: (val: string) => void;
   disabled?: boolean;
+  onBlur?: () => void;
 }
 
 export const StopLossInput: React.FC<StopLossInputProps> = ({ 
@@ -14,7 +15,8 @@ export const StopLossInput: React.FC<StopLossInputProps> = ({
   reason, 
   onPriceChange, 
   onReasonChange,
-  disabled
+  disabled,
+  onBlur
 }) => {
   return (
     <div className="flex gap-4 w-full">
@@ -24,6 +26,7 @@ export const StopLossInput: React.FC<StopLossInputProps> = ({
           type="number"
           value={price}
           onChange={(e) => onPriceChange(e.target.valueAsNumber || '')}
+          onBlur={onBlur}
           placeholder="0.00"
           className="font-mono-terminal"
           disabled={disabled}
@@ -34,6 +37,7 @@ export const StopLossInput: React.FC<StopLossInputProps> = ({
           label="Stop Reason"
           value={reason}
           onChange={(e) => onReasonChange(e.target.value)}
+          onBlur={onBlur}
           placeholder="e.g. Under key swing low"
           disabled={disabled}
         />

@@ -145,6 +145,7 @@ const PopupLayout = () => {
                onReadyStateChange={setReadyState}
                onMediaStateChange={setMediaState}
                checklistReady={checklistReady}
+               checklistSelection={checklistSelection}
              />
           </div>
         )}

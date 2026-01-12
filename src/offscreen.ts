@@ -1,4 +1,5 @@
 import { db } from './storage/db';
+import { updateTradeRecord } from './storage/tradeStore';
 
 type RecorderState = 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED';
 
@@ -129,11 +130,15 @@ async function stopRecording(tradeId: string) {
       mimeType: blob.type
     });
 
-    await db.trades.update(tradeId, {
-      media_state: 'temp',
-      temp_media_key: tempMediaKey,
-      clipStatus: 'ready'
-    });
+    await updateTradeRecord(
+      tradeId,
+      {
+        media_state: 'temp',
+        temp_media_key: tempMediaKey,
+        clipStatus: 'ready'
+      },
+      'MEDIA_UPDATED'
+    );
 
     if (statusEl) statusEl.innerText = 'SAVED';
     chrome.runtime.sendMessage({ type: 'RECORDING_SAVED', tempMediaKey, tradeId, durationSec });

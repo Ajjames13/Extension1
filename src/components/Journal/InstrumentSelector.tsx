@@ -7,9 +7,10 @@ interface InstrumentSelectorProps {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  onBlur?: () => void;
 }
 
-export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, onChange, disabled }) => {
+export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, onChange, disabled, onBlur }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [filtered, setFiltered] = useState<any[]>([]);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -66,6 +67,7 @@ export const InstrumentSelector: React.FC<InstrumentSelectorProps> = ({ value, o
         value={value}
         onChange={handleInput}
         onFocus={() => !disabled && value && setIsOpen(true)}
+        onBlur={onBlur}
         placeholder="e.g. NQ"
         className="uppercase" // Force visual uppercase
         disabled={disabled}

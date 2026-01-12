@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { db, Trade } from '../../storage/db';
+import { saveTradeRecord, updateTradeRecord } from '../../storage/tradeStore';
+import { subscribeTradeEvents } from '../../shared/tradeSync';
 import { InstrumentSelector } from './InstrumentSelector';
 import { StopLossInput } from './StopLossInput';
 import { ConfidenceSelector } from './ConfidenceSelector';
@@ -12,13 +14,15 @@ interface TradeEntryFormProps {
   onReadyStateChange?: (ready: boolean) => void;
   onMediaStateChange?: (mediaState: 'none' | 'temp' | 'library_raw' | 'export_ready' | 'expired') => void;
   checklistReady?: boolean;
+  checklistSelection?: Set<number>;
 }
 
 export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
   onBanner,
   onReadyStateChange,
   onMediaStateChange,
-  checklistReady = false
+  checklistReady = false,
+  checklistSelection
 }) => {
   // --- Form Data ---
   const [instrument, setInstrument] = useState('');
@@ -46,6 +50,8 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
   const isRecordingActive = ['ARMING', 'RECORDING', 'STOPPING'].includes(recordingState);
   const [startPending, setStartPending] = useState(false);
   const [clipPreviewUrl, setClipPreviewUrl] = useState<string | null>(null);
+  const pendingDraftRef = useRef<Partial<Trade>>({});
+  const draftTimerRef = useRef<number | null>(null);
   const recorderLabel =
     recordingState === 'IDLE'
       ? 'STANDBY'
@@ -105,6 +111,14 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
   }, []);
 
   useEffect(() => {
+    return () => {
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
     if (!activeTempKey) {
       setClipPreviewUrl(null);
@@ -118,7 +132,11 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         onMediaStateChange?.('expired');
         setStatusMsg('!! TEMP MEDIA EXPIRED');
         onBanner?.('warn', 'TEMP media missing. Export required to preserve in future.');
-        db.trades.update(currentTradeId, { media_state: 'expired' });
+        updateTradeRecord(
+          currentTradeId,
+          { media_state: 'expired' },
+          'MEDIA_UPDATED'
+        );
         return;
       }
       const url = URL.createObjectURL(tempMedia.blob);
@@ -135,9 +153,77 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
   }, [activeTempKey, currentTradeId, onMediaStateChange]);
 
   useEffect(() => {
+    const unsubscribe = subscribeTradeEvents((event) => {
+      if (event.type !== 'TRADE_UPDATED' && event.type !== 'MEDIA_UPDATED') return;
+      if (event.tradeId !== currentTradeId) return;
+      db.trades.get(currentTradeId).then((record) => {
+        if (!record) return;
+        setInstrument(record.instrument || '');
+        setSide(record.side || 'Long');
+        setSetupTag(record.setupTag || '');
+        setSessionLabel(record.sessionLabel || '');
+        setEntryPrice(record.entryPrice ?? '');
+        setStopPrice(record.stopLossPrice ?? '');
+        setStopReason(record.stopLossReason || '');
+        setExitPrice(record.exitPrice ?? '');
+        setPnl(record.pnl ?? '');
+        setWinLoss(record.winLoss ?? '');
+        setConfidence(record.confidenceScore ?? 5);
+        setNotes(record.notes || '');
+        setIsPnlManual(record.pnl !== undefined);
+        setActiveTempKey(record.temp_media_key ?? null);
+      });
+    });
+    return unsubscribe;
+  }, [currentTradeId]);
+
+  useEffect(() => {
+    if (!checklistSelection) return;
+    const ids = Array.from(checklistSelection);
+    db.checklist.orderBy('order').toArray().then((items) => {
+      const snapshotItems = items
+        .filter((item) => item.id !== undefined)
+        .map((item) => ({
+          id: item.id as number,
+          label: item.text,
+          checked: ids.includes(item.id as number)
+        }));
+      const requiredIds = items
+        .filter((item) => item.isActive !== false && item.id !== undefined)
+        .map((item) => item.id as number);
+      const complete = requiredIds.length > 0 && requiredIds.every((id) => ids.includes(id));
+      updateTradeRecord(currentTradeId, {
+        checklist: { items: snapshotItems, complete }
+      });
+    });
+  }, [checklistSelection, currentTradeId]);
+
+  const flushDraftUpdates = () => {
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (Object.keys(pending).length === 0) return;
+    pendingDraftRef.current = {};
+    updateTradeRecord(currentTradeId, pending);
+  };
+
+  const scheduleDraftUpdate = (changes: Partial<Trade>) => {
+    pendingDraftRef.current = { ...pendingDraftRef.current, ...changes };
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      flushDraftUpdates();
+    }, 500);
+  };
+
+  useEffect(() => {
     if (isPnlManual) return;
     if (!instrument || entryPrice === '' || exitPrice === '') {
       setPnl('');
+      scheduleDraftUpdate({ pnl: undefined });
       return;
     }
     const contract = FUTURES_INFO[instrument.toUpperCase()];
@@ -146,6 +232,7 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     const directionalTicks = side === 'Short' ? -rawTicks : rawTicks;
     const calculated = directionalTicks * contract.tickValue;
     setPnl(Number(calculated.toFixed(2)));
+    scheduleDraftUpdate({ pnl: Number(calculated.toFixed(2)) });
   }, [instrument, entryPrice, exitPrice, side, isPnlManual]);
 
   const requiredFieldsFilled = instrument.trim().length > 0 && setupTag.trim().length > 0;
@@ -154,6 +241,52 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
   useEffect(() => {
     onReadyStateChange?.(isCommitReady);
   }, [isCommitReady, onReadyStateChange]);
+
+  const handleInstrumentChange = (value: string) => {
+    const next = value.toUpperCase();
+    setInstrument(next);
+    scheduleDraftUpdate({ instrument: next });
+  };
+
+  const handleSetupChange = (value: string) => {
+    setSetupTag(value);
+    scheduleDraftUpdate({ setupTag: value });
+  };
+
+  const handleSessionChange = (value: string) => {
+    setSessionLabel(value);
+    scheduleDraftUpdate({ sessionLabel: value });
+  };
+
+  const handleEntryChange = (value: number | '') => {
+    setEntryPrice(value);
+    scheduleDraftUpdate({ entryPrice: value === '' ? undefined : value });
+  };
+
+  const handleExitChange = (value: number | '') => {
+    setExitPrice(value);
+    scheduleDraftUpdate({ exitPrice: value === '' ? undefined : value });
+  };
+
+  const handleStopPriceChange = (value: number | '') => {
+    setStopPrice(value);
+    scheduleDraftUpdate({ stopLossPrice: value === '' ? undefined : value });
+  };
+
+  const handleStopReasonChange = (value: string) => {
+    setStopReason(value);
+    scheduleDraftUpdate({ stopLossReason: value || undefined });
+  };
+
+  const handleNotesChange = (value: string) => {
+    setNotes(value);
+    scheduleDraftUpdate({ notes: value });
+  };
+
+  const handlePnlChange = (value: number | '') => {
+    setPnl(value);
+    scheduleDraftUpdate({ pnl: value === '' ? undefined : value });
+  };
 
   // 2. Toggle Recording
   const handleRecordToggle = async () => {
@@ -216,6 +349,11 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     setIsSubmitting(true);
     
     try {
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+      pendingDraftRef.current = {};
       const now = Date.now();
       const existing = await db.trades.get(currentTradeId);
       const resolvedEntry = entryPrice === '' ? undefined : entryPrice;
@@ -250,6 +388,7 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         notes,
         committedAt: existing?.committedAt ?? now,
         outcomeUpdatedAt: hasOutcome ? now : existing?.outcomeUpdatedAt,
+        commit_state: 'committed',
         // Recorder linkage
         clipId: undefined,
         clipStatus: activeTempKey ? 'ready' : 'none',
@@ -257,7 +396,7 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         temp_media_key: activeTempKey || undefined
       };
 
-      await db.trades.put(newTrade); // Use put to upsert (in case recorder created the entry placeholder)
+      await saveTradeRecord(newTrade, 'TRADE_UPDATED');
       
       // Reset
       const nextId = crypto.randomUUID();
@@ -349,17 +488,28 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
 
       {/* 2. INSTRUMENT & SIDE */}
       <div className="grid grid-cols-2 gap-4">
-        <InstrumentSelector value={instrument} onChange={setInstrument} disabled={isRecordingActive} />
+        <InstrumentSelector
+          value={instrument}
+          onChange={handleInstrumentChange}
+          onBlur={flushDraftUpdates}
+          disabled={isRecordingActive}
+        />
         <div className="flex items-end gap-2 h-full pb-[2px]">
            <button
-             onClick={() => setSide('Long')}
+             onClick={() => {
+               setSide('Long');
+               updateTradeRecord(currentTradeId, { side: 'Long' });
+             }}
              disabled={isRecordingActive}
              className={`flex-1 py-2 text-xs font-semibold border transition-colors ${side === 'Long' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
            >
              LONG
            </button>
            <button
-             onClick={() => setSide('Short')}
+             onClick={() => {
+               setSide('Short');
+               updateTradeRecord(currentTradeId, { side: 'Short' });
+             }}
              disabled={isRecordingActive}
              className={`flex-1 py-2 text-xs font-semibold border transition-colors ${side === 'Short' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
            >
@@ -372,27 +522,37 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
       <TerminalInput
         label="SETUP / STRATEGY"
         value={setupTag}
-        onChange={e => setSetupTag(e.target.value)}
+        onChange={e => handleSetupChange(e.target.value)}
+        onBlur={flushDraftUpdates}
         placeholder="e.g. 15m Sweep"
         disabled={isRecordingActive}
       />
       <TerminalInput
         label="SESSION / CONTEXT"
         value={sessionLabel}
-        onChange={e => setSessionLabel(e.target.value)}
+        onChange={e => handleSessionChange(e.target.value)}
+        onBlur={flushDraftUpdates}
         placeholder="e.g. NY Open"
         disabled={isRecordingActive}
       />
       <StopLossInput
         price={stopPrice}
         reason={stopReason}
-        onPriceChange={setStopPrice}
-        onReasonChange={setStopReason}
+        onPriceChange={handleStopPriceChange}
+        onReasonChange={handleStopReasonChange}
+        onBlur={flushDraftUpdates}
         disabled={isRecordingActive}
       />
       
       {/* 4. CONFIDENCE */}
-      <ConfidenceSelector value={confidence} onChange={setConfidence} disabled={isRecordingActive} />
+      <ConfidenceSelector
+        value={confidence}
+        onChange={(value) => {
+          setConfidence(value);
+          updateTradeRecord(currentTradeId, { confidenceScore: value });
+        }}
+        disabled={isRecordingActive}
+      />
 
       {/* 5. OUTCOME */}
       <div className="flex flex-col gap-2">
@@ -404,7 +564,8 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
             label="Entry"
             type="number"
             value={entryPrice}
-            onChange={e => setEntryPrice(e.target.valueAsNumber || '')}
+            onChange={e => handleEntryChange(e.target.valueAsNumber || '')}
+            onBlur={flushDraftUpdates}
             placeholder="0.00"
             className="font-mono-terminal"
             disabled={isRecordingActive}
@@ -413,7 +574,8 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
             label="Exit"
             type="number"
             value={exitPrice}
-            onChange={e => setExitPrice(e.target.valueAsNumber || '')}
+            onChange={e => handleExitChange(e.target.valueAsNumber || '')}
+            onBlur={flushDraftUpdates}
             placeholder="0.00"
             className="font-mono-terminal"
             disabled={isRecordingActive}
@@ -426,12 +588,13 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
               const nextValue = e.target.valueAsNumber;
               if (Number.isNaN(nextValue)) {
                 setIsPnlManual(false);
-                setPnl('');
+                handlePnlChange('');
                 return;
               }
               setIsPnlManual(true);
-              setPnl(nextValue);
+              handlePnlChange(nextValue);
             }}
+            onBlur={flushDraftUpdates}
             placeholder="0.00"
             className="font-mono-terminal"
             disabled={isRecordingActive}
@@ -439,21 +602,30 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => setWinLoss('Win')}
+            onClick={() => {
+              setWinLoss('Win');
+              updateTradeRecord(currentTradeId, { winLoss: 'Win' });
+            }}
             disabled={isRecordingActive}
             className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Win' ? 'bg-[var(--success-green)] text-[#0b0f14] border-[var(--success-green)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--success-green)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             WIN
           </button>
           <button
-            onClick={() => setWinLoss('Breakeven')}
+            onClick={() => {
+              setWinLoss('Breakeven');
+              updateTradeRecord(currentTradeId, { winLoss: 'Breakeven' });
+            }}
             disabled={isRecordingActive}
             className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Breakeven' ? 'bg-[var(--bg-input)] text-[var(--text-primary)] border-[var(--border-focus)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--border-focus)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             BE
           </button>
           <button
-            onClick={() => setWinLoss('Loss')}
+            onClick={() => {
+              setWinLoss('Loss');
+              updateTradeRecord(currentTradeId, { winLoss: 'Loss' });
+            }}
             disabled={isRecordingActive}
             className={`flex-1 py-2 text-xs font-semibold border transition-colors ${winLoss === 'Loss' ? 'bg-[var(--danger-red)] text-[#0b0f14] border-[var(--danger-red)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-subtle)] hover:border-[var(--danger-red)] hover:text-[var(--text-primary)]'} ${isRecordingActive ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
@@ -466,7 +638,8 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
       <TerminalInput
         label="EXECUTION NOTES"
         value={notes}
-        onChange={e => setNotes(e.target.value)}
+        onChange={e => handleNotesChange(e.target.value)}
+        onBlur={flushDraftUpdates}
         placeholder="Context..."
         disabled={isRecordingActive}
       />
