@@ -11,15 +11,45 @@ export const MonthView: React.FC = () => {
 
   const trades = useLiveQuery(() => db.trades.toArray());
 
+  const resolveMediaState = (trade: Trade) => {
+    if (trade.media_state) return trade.media_state;
+    if (trade.clipId) return 'library_raw';
+    return 'none';
+  };
+
   const getDayData = (day: number) => {
-    if (!trades) return { pnl: 0, count: 0, items: [], hasClip: false };
+    if (!trades) {
+      return {
+        pnl: 0,
+        count: 0,
+        items: [],
+        mediaCounts: { temp: 0, export_ready: 0, expired: 0 }
+      };
+    }
     
     const targetDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
-    const dayTrades = trades.filter((t: Trade) => isSameDay(new Date(t.createdAt), targetDate));
+    const targetKey = new Date(Date.UTC(
+      currentDate.getFullYear(),
+      currentDate.getMonth(),
+      day
+    ))
+      .toISOString()
+      .slice(0, 10);
+
+    const dayTrades = trades.filter((t: Trade) => {
+      if (t.date) return t.date === targetKey;
+      return isSameDay(new Date(t.createdAt), targetDate);
+    });
     
     const pnl = dayTrades.reduce((acc: number, t: Trade) => acc + (t.pnl || 0), 0);
-    const hasClip = dayTrades.some((t) => Boolean(t.clipId));
-    return { pnl, count: dayTrades.length, items: dayTrades, hasClip };
+    const mediaCounts = { temp: 0, export_ready: 0, expired: 0 };
+    dayTrades.forEach((t) => {
+      const state = resolveMediaState(t);
+      if (state === 'temp') mediaCounts.temp += 1;
+      if (state === 'export_ready') mediaCounts.export_ready += 1;
+      if (state === 'expired') mediaCounts.expired += 1;
+    });
+    return { pnl, count: dayTrades.length, items: dayTrades, mediaCounts };
   };
 
   const daysInMonth = getDaysInMonth(currentDate.getFullYear(), currentDate.getMonth());
@@ -77,13 +107,13 @@ export const MonthView: React.FC = () => {
            return (
              <CalendarDay
                key={dayNum}
-               day={dayNum}
-               pnl={data.pnl}
-               tradesCount={data.count}
-               hasClip={data.hasClip}
-               isToday={isSameDay(thisDate, today)}
-               onClick={() => setSelectedDay(thisDate)}
-             />
+              day={dayNum}
+              pnl={data.pnl}
+              tradesCount={data.count}
+              mediaCounts={data.mediaCounts}
+              isToday={isSameDay(thisDate, today)}
+              onClick={() => setSelectedDay(thisDate)}
+            />
            );
          })}
        </div>

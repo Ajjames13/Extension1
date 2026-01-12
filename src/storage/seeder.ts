@@ -1,5 +1,6 @@
 import { db } from './db';
 import { settingsStore } from './settingsStore';
+import { enforceTempMediaRetention } from './mediaCache';
 
 export const seedDatabase = async () => {
   try {
@@ -23,6 +24,7 @@ export const seedDatabase = async () => {
 
   // 2. Seed Settings if empty
   await settingsStore.getSettings();
+  await enforceTempMediaRetention();
   
   console.log(">> TERMINAL: Database Integrity Check Passed.");
 };

@@ -1,9 +1,11 @@
-// State Machine: 'IDLE' | 'COUNTDOWN' | 'RECORDING'
-let currentState = 'IDLE';
+// State Machine: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'
+type RecorderState = 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED';
+let currentState: RecorderState = 'IDLE';
 let activeTradeId: string | null = null;
 let activeTabId: number | null = null;
 let offscreenCreating: Promise<void> | null = null;
 let pendingStreamId: string | null = null;
+let armingTimeout: number | null = null;
 const RECORDER_STATE_KEY = 'recorderState';
 
 function persistRecorderState() {
@@ -16,12 +18,20 @@ function persistRecorderState() {
   });
 }
 
-function setRecorderState(nextState: 'IDLE' | 'COUNTDOWN' | 'RECORDING') {
+const logRecorder = (event: string, detail?: Record<string, unknown>) => {
+  console.log('[RECORDER]', JSON.stringify({ event, detail, at: new Date().toISOString() }));
+};
+
+function setRecorderState(nextState: RecorderState) {
   currentState = nextState;
   if (nextState === 'IDLE') {
     pendingStreamId = null;
     activeTradeId = null;
     activeTabId = null;
+    if (armingTimeout !== null) {
+      clearTimeout(armingTimeout);
+      armingTimeout = null;
+    }
   }
   persistRecorderState();
 }
@@ -61,26 +71,33 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
   }
 
   if (msg.type === 'CMD_START_TRADE') {
-    console.log('>> SW: Starting Trade Sequence', msg.tradeId);
+    if (currentState !== 'IDLE' && currentState !== 'TEMP_SAVED') {
+      logRecorder('start_ignored', { state: currentState, tradeId: msg.tradeId });
+      return;
+    }
+    logRecorder('start_clicked', { tradeId: msg.tradeId });
     activeTradeId = msg.tradeId;
     activeTabId = msg.tabId ?? null;
-    setRecorderState('COUNTDOWN');
+    setRecorderState('ARMING');
     void setupOffscreenDocument('src/offscreen.html').then(() => {
-      chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'COUNTDOWN' });
+      chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'ARMING' });
 
       if (!msg.streamId || !msg.tabId) {
         chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID' });
+        logRecorder('missing_stream_id', { tradeId: msg.tradeId });
         setRecorderState('IDLE');
         return;
       }
 
       pendingStreamId = msg.streamId as string;
       chrome.tabs.sendMessage(msg.tabId, { type: 'SHOW_COUNTDOWN' });
+      logRecorder('arming', { tradeId: msg.tradeId, tabId: msg.tabId });
 
-      setTimeout(() => {
-        if (currentState !== 'COUNTDOWN') return;
+      armingTimeout = setTimeout(() => {
+        if (currentState !== 'ARMING') return;
         if (!pendingStreamId) {
           chrome.runtime.sendMessage({ type: 'RECORDER_ERROR', error: 'MISSING_STREAM_ID' });
+          logRecorder('arming_failed', { tradeId: msg.tradeId });
           setRecorderState('IDLE');
           return;
         }
@@ -90,28 +107,44 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
           streamId: pendingStreamId,
           tradeId: activeTradeId
         });
-        setRecorderState('RECORDING');
+        logRecorder('start_sent', { tradeId: activeTradeId });
         pendingStreamId = null;
-      }, 5000);
+      }, 5000) as unknown as number;
     });
   }
 
   if (msg.type === 'CMD_STOP_TRADE') {
-    chrome.runtime.sendMessage({
-      target: 'offscreen',
-      type: 'STOP_RECORDING',
-      tradeId: activeTradeId
-    });
-    setRecorderState('IDLE');
-    chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'IDLE' });
+    if (currentState === 'ARMING') {
+      logRecorder('arming_cancelled', { tradeId: activeTradeId });
+      const tabId = activeTabId;
+      setRecorderState('IDLE');
+      chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'IDLE' });
+      if (tabId) {
+        chrome.tabs.sendMessage(tabId, { type: 'HIDE_COUNTDOWN' });
+      }
+      return;
+    }
+
+    if (currentState === 'RECORDING') {
+      logRecorder('stop_clicked', { tradeId: activeTradeId });
+      setRecorderState('STOPPING');
+      chrome.runtime.sendMessage({
+        target: 'offscreen',
+        type: 'STOP_RECORDING',
+        tradeId: activeTradeId
+      });
+      chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'STOPPING' });
+    }
   }
 
   if (msg.type === 'RECORDING_STATUS' && msg.state) {
-    setRecorderState(msg.state);
+    setRecorderState(msg.state as RecorderState);
+    logRecorder('state_updated', { state: msg.state, tradeId: msg.tradeId ?? activeTradeId });
   }
 
   if (msg.type === 'RECORDER_ERROR') {
     console.error('>> RECORDER ERROR', msg.error);
+    logRecorder('error', { error: msg.error, tradeId: activeTradeId });
     setRecorderState('IDLE');
   }
 });

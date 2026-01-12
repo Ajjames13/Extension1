@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   
   // Export
   lastExportPreset: '9:16',
+  defaultCaptionFields: ['instrument', 'setupTag'],
   
   // UI
   themeColor: 'resolve-amber'

@@ -7,7 +7,19 @@ import { TerminalInput } from '../ui/TerminalInput';
 import { TerminalButton } from '../ui/TerminalButton';
 import { FUTURES_INFO } from '../../shared/futuresinfo';
 
-export const TradeEntryForm: React.FC = () => {
+interface TradeEntryFormProps {
+  onBanner?: (level: 'info' | 'success' | 'warn' | 'error', message: string) => void;
+  onReadyStateChange?: (ready: boolean) => void;
+  onMediaStateChange?: (mediaState: 'none' | 'temp' | 'library_raw' | 'export_ready' | 'expired') => void;
+  checklistReady?: boolean;
+}
+
+export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
+  onBanner,
+  onReadyStateChange,
+  onMediaStateChange,
+  checklistReady = false
+}) => {
   // --- Form Data ---
   const [instrument, setInstrument] = useState('');
   const [side, setSide] = useState<'Long' | 'Short'>('Long');
@@ -24,18 +36,25 @@ export const TradeEntryForm: React.FC = () => {
   const [isPnlManual, setIsPnlManual] = useState(false);
 
   // --- Recorder State ---
-  const [recordingState, setRecordingState] = useState<'IDLE' | 'COUNTDOWN' | 'RECORDING'>('IDLE');
-  const [activeClipId, setActiveClipId] = useState<string | null>(null);
+  const [recordingState, setRecordingState] = useState<'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'>('IDLE');
+  const [activeTempKey, setActiveTempKey] = useState<string | null>(null);
   const [currentTradeId, setCurrentTradeId] = useState<string>(crypto.randomUUID());
 
   // --- UI State ---
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
-  const isRecordingActive = recordingState !== 'IDLE';
+  const isRecordingActive = ['ARMING', 'RECORDING', 'STOPPING'].includes(recordingState);
+  const [startPending, setStartPending] = useState(false);
   const [clipPreviewUrl, setClipPreviewUrl] = useState<string | null>(null);
+  const recorderLabel =
+    recordingState === 'IDLE'
+      ? 'STANDBY'
+      : recordingState === 'TEMP_SAVED'
+        ? 'TEMP SAVED'
+        : recordingState;
 
   const fetchRecorderState = () =>
-    new Promise<{ state?: 'IDLE' | 'COUNTDOWN' | 'RECORDING'; tradeId?: string | null } | null>((resolve) => {
+    new Promise<{ state?: 'IDLE' | 'ARMING' | 'RECORDING' | 'STOPPING' | 'TEMP_SAVED'; tradeId?: string | null } | null>((resolve) => {
       chrome.runtime.sendMessage({ type: 'CMD_GET_RECORDER_STATE' }, (response) => {
         const lastError = chrome.runtime.lastError;
         if (lastError) {
@@ -53,14 +72,16 @@ export const TradeEntryForm: React.FC = () => {
         setRecordingState(msg.state);
       }
       if (msg.type === 'RECORDING_SAVED') {
-        setActiveClipId(msg.clipId);
-        setRecordingState('IDLE');
-        setStatusMsg('>> CLIP CAPTURED. READY TO COMMIT.');
+        setActiveTempKey(msg.tempMediaKey || null);
+        setRecordingState('TEMP_SAVED');
+        setStatusMsg('>> TEMP MEDIA CAPTURED');
+        onBanner?.('warn', 'TEMP media is not persistent. Export to preserve.');
       }
       if (msg.type === 'RECORDER_ERROR') {
         setRecordingState('IDLE');
         const detail = msg.error ? ` ${msg.error}` : '';
         setStatusMsg(`!! RECORDER ERROR.${detail}`);
+        onBanner?.('error', `Recorder error${detail}`);
       }
     };
     chrome.runtime.onMessage.addListener(handleMessage);
@@ -85,14 +106,24 @@ export const TradeEntryForm: React.FC = () => {
 
   useEffect(() => {
     let isMounted = true;
-    if (!activeClipId) {
+    if (!activeTempKey) {
       setClipPreviewUrl(null);
+      onMediaStateChange?.('none');
       return;
     }
-    db.clips.get(activeClipId).then((clip) => {
-      if (!isMounted || !clip) return;
-      const url = URL.createObjectURL(clip.blob);
+    db.tempMedia.get(activeTempKey).then((tempMedia) => {
+      if (!isMounted) return;
+      if (!tempMedia) {
+        setClipPreviewUrl(null);
+        onMediaStateChange?.('expired');
+        setStatusMsg('!! TEMP MEDIA EXPIRED');
+        onBanner?.('warn', 'TEMP media missing. Export required to preserve in future.');
+        db.trades.update(currentTradeId, { media_state: 'expired' });
+        return;
+      }
+      const url = URL.createObjectURL(tempMedia.blob);
       setClipPreviewUrl(url);
+      onMediaStateChange?.('temp');
     });
     return () => {
       isMounted = false;
@@ -101,7 +132,7 @@ export const TradeEntryForm: React.FC = () => {
         return null;
       });
     };
-  }, [activeClipId]);
+  }, [activeTempKey, currentTradeId, onMediaStateChange]);
 
   useEffect(() => {
     if (isPnlManual) return;
@@ -117,33 +148,54 @@ export const TradeEntryForm: React.FC = () => {
     setPnl(Number(calculated.toFixed(2)));
   }, [instrument, entryPrice, exitPrice, side, isPnlManual]);
 
+  const requiredFieldsFilled = instrument.trim().length > 0 && setupTag.trim().length > 0;
+  const isCommitReady = requiredFieldsFilled && checklistReady;
+
+  useEffect(() => {
+    onReadyStateChange?.(isCommitReady);
+  }, [isCommitReady, onReadyStateChange]);
+
   // 2. Toggle Recording
   const handleRecordToggle = async () => {
     const response = await fetchRecorderState();
     const effectiveState = response?.state ?? recordingState;
+    if (startPending) {
+      return;
+    }
 
-    if (effectiveState === 'IDLE') {
+    if (effectiveState === 'IDLE' || effectiveState === 'TEMP_SAVED') {
       // Start
       setStatusMsg('');
+      setActiveTempKey(null);
+      onMediaStateChange?.('none');
+      setStartPending(true);
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const activeTab = tabs[0];
         if (!activeTab?.id) {
+          setStartPending(false);
           setStatusMsg('!! NO ACTIVE TAB FOUND !!');
+          onBanner?.('error', 'No active tab found for recording.');
           return;
         }
         chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (streamId: string) => {
           const lastError = chrome.runtime.lastError;
           if (lastError) {
+            setStartPending(false);
             setRecordingState('IDLE');
-            setStatusMsg(`!! CAPTURE ERROR: ${lastError.message.toUpperCase()} !!`);
+            const message = lastError.message || 'Capture error';
+            setStatusMsg(`!! CAPTURE ERROR: ${message.toUpperCase()} !!`);
+            onBanner?.('error', `Capture error: ${message}`);
             return;
           }
           if (!streamId) {
+            setStartPending(false);
             setRecordingState('IDLE');
             setStatusMsg('!! CAPTURE PERMISSION DENIED !!');
+            onBanner?.('error', 'Capture permission denied.');
             return;
           }
-          setRecordingState('COUNTDOWN');
+          setStartPending(false);
+          setRecordingState('ARMING');
           chrome.runtime.sendMessage({ 
             type: 'CMD_START_TRADE', 
             tradeId: currentTradeId,
@@ -152,10 +204,9 @@ export const TradeEntryForm: React.FC = () => {
           });
         });
       });
-    } else {
-      // Stop or cancel countdown
-      setRecordingState('IDLE'); // Optimistic update
-      setStatusMsg(effectiveState === 'COUNTDOWN' ? '>> COUNTDOWN CANCELED' : '>> RECORDING STOPPED');
+    } else if (effectiveState === 'ARMING' || effectiveState === 'RECORDING') {
+      // Cancel arming or stop recording
+      setStatusMsg(effectiveState === 'ARMING' ? '>> ARMING CANCELED' : '>> STOPPING');
       chrome.runtime.sendMessage({ type: 'CMD_STOP_TRADE' });
     }
   };
@@ -166,6 +217,7 @@ export const TradeEntryForm: React.FC = () => {
     
     try {
       const now = Date.now();
+      const existing = await db.trades.get(currentTradeId);
       const resolvedEntry = entryPrice === '' ? undefined : entryPrice;
       const resolvedExit = exitPrice === '' ? undefined : exitPrice;
       const resolvedPnl = pnl === '' ? undefined : pnl;
@@ -178,6 +230,8 @@ export const TradeEntryForm: React.FC = () => {
               ? 'Loss'
               : 'Breakeven'
           : undefined);
+      const hasOutcome =
+        resolvedWinLoss !== undefined || resolvedPnl !== undefined || resolvedExit !== undefined;
       const newTrade: Trade = {
         id: currentTradeId, // Use the ID we tracked for recording
         createdAt: now,
@@ -194,9 +248,13 @@ export const TradeEntryForm: React.FC = () => {
         winLoss: resolvedWinLoss,
         confidenceScore: confidence,
         notes,
-        // Link the clip if we just recorded one, or if one was linked in background
-        clipId: activeClipId || undefined, 
-        clipStatus: activeClipId ? 'ready' : 'none',
+        committedAt: existing?.committedAt ?? now,
+        outcomeUpdatedAt: hasOutcome ? now : existing?.outcomeUpdatedAt,
+        // Recorder linkage
+        clipId: undefined,
+        clipStatus: activeTempKey ? 'ready' : 'none',
+        media_state: activeTempKey ? 'temp' : 'none',
+        temp_media_key: activeTempKey || undefined
       };
 
       await db.trades.put(newTrade); // Use put to upsert (in case recorder created the entry placeholder)
@@ -204,7 +262,7 @@ export const TradeEntryForm: React.FC = () => {
       // Reset
       const nextId = crypto.randomUUID();
       setCurrentTradeId(nextId);
-      setActiveClipId(null);
+      setActiveTempKey(null);
       setClipPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
@@ -240,38 +298,52 @@ export const TradeEntryForm: React.FC = () => {
       <div className={`
         flex items-center justify-between p-3 border-2 transition-all rounded-sm
         ${recordingState === 'RECORDING' ? 'border-[var(--border-focus)] bg-[var(--bg-input)]' : 
-          recordingState === 'COUNTDOWN' ? 'border-[var(--nav-blue)] bg-[rgba(58,110,165,0.08)]' :
+          recordingState === 'ARMING' ? 'border-[var(--nav-blue)] bg-[rgba(58,110,165,0.08)]' :
           'border-[var(--border-subtle)] bg-[var(--bg-surface)]'}
       `}>
         <div className="flex flex-col">
           <span className="text-[10px] font-mono-terminal uppercase tracking-[0.12em] text-[var(--text-muted)]">
             RECORDER STATUS
           </span>
-          <span className={`text-sm font-semibold font-mono-terminal ${recordingState === 'COUNTDOWN' ? 'text-[var(--nav-blue)]' : 'text-[var(--text-primary)]'}`}>
-            {recordingState === 'IDLE' ? 'STANDBY' : recordingState}
+          <span className={`text-sm font-semibold font-mono-terminal ${recordingState === 'ARMING' ? 'text-[var(--nav-blue)]' : 'text-[var(--text-primary)]'}`}>
+            {recorderLabel}
           </span>
         </div>
 
         <button
           onClick={handleRecordToggle}
+          disabled={recordingState === 'STOPPING' || startPending}
           className={`
             w-12 h-12 rounded-full flex items-center justify-center border-2 transition-colors
             ${recordingState === 'RECORDING' ? 'bg-[var(--bg-input)] border-[var(--border-focus)]' : 'bg-[var(--accent-primary)] border-[var(--accent-border)]'}
+            disabled:opacity-60 disabled:cursor-not-allowed
           `}
         >
           {recordingState === 'RECORDING' && <div className="w-4 h-4 bg-[var(--bg-gunmetal)] rounded-sm" />}
         </button>
       </div>
 
-      {recordingState !== 'IDLE' && (
+      {recordingState === 'ARMING' && (
         <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-          RECORDING ACTIVE - FIELDS UNLOCK WHEN SAVED.
+          ARMING - CLICK TO CANCEL.
         </div>
       )}
 
-      {recordingState === 'IDLE' && activeClipId && (
+      {recordingState === 'RECORDING' && (
+        <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+          RECORDING - STOP WHEN READY.
+        </div>
+      )}
+
+      {recordingState === 'STOPPING' && (
+        <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
+          STOPPING - SAVING TEMP MEDIA.
+        </div>
+      )}
+
+      {(recordingState === 'TEMP_SAVED' || recordingState === 'IDLE') && activeTempKey && (
         <div className="text-[10px] font-mono-terminal text-[var(--text-secondary)]">
-          CLIP READY - COMPLETE DETAILS AND COMMIT.
+          TEMP READY - COMPLETE DETAILS AND COMMIT.
         </div>
       )}
 
@@ -411,10 +483,10 @@ export const TradeEntryForm: React.FC = () => {
       {/* 6. SUBMIT */}
       <TerminalButton 
         onClick={handleSubmit} 
-        disabled={isSubmitting || recordingState !== 'IDLE'} // Disable commit while recording
+        disabled={isSubmitting || isRecordingActive || !isCommitReady}
         className="mt-2 w-full py-3 text-sm"
       >
-        {isSubmitting ? 'SAVING...' : activeClipId ? 'COMMIT LOG (+CLIP)' : 'COMMIT LOG ONLY'}
+        {isSubmitting ? 'SAVING...' : activeTempKey ? 'COMMIT LOG (+MEDIA)' : 'COMMIT LOG ONLY'}
       </TerminalButton>
 
       {statusMsg && (

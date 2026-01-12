@@ -22,10 +22,22 @@ export interface Trade {
   winLoss?: 'Win' | 'Loss' | 'Breakeven';
   confidenceScore: number; // 1-10
   notes?: string;
+  committedAt?: number;
+  outcomeUpdatedAt?: number;
 
   // Media Linkage (Model A)
   clipId?: string; // Foreign key to clips.id
   clipStatus: 'none' | 'recording' | 'processing' | 'ready' | 'error';
+
+  // Recorder + Export State
+  media_state?: 'none' | 'temp' | 'library_raw' | 'export_ready' | 'expired';
+  temp_media_key?: string;
+  library_paths?: {
+    raw?: string;
+    thumb?: string;
+    export?: string;
+  };
+  export_profile?: Record<string, unknown>;
 }
 
 // --- 2. CLIPS (Video Storage) ---
@@ -67,14 +79,34 @@ export interface UserSettings {
   
   // Export Defaults
   lastExportPreset: '9:16' | '16:9' | '4:5';
+  defaultCaptionFields: string[];
   
   // UI Defaults
   themeColor: string; // 'resolve-amber'
 }
 
+// --- 2.5 TEMP MEDIA (Cache) ---
+export interface TempMedia {
+  key: string;
+  tradeId: string;
+  blob: Blob;
+  thumb?: Blob;
+  createdAt: number;
+  durationSec: number;
+  sizeBytes: number;
+  mimeType: string;
+}
+
 export interface Setting {
   key: string;
   value: string;
+  updatedAt: string;
+}
+
+export interface LibraryEntry {
+  id: string;
+  handle: FileSystemDirectoryHandle;
+  name: string;
   updatedAt: string;
 }
 
@@ -89,7 +121,9 @@ export interface ChecklistItem {
 export class TradeJournalDB extends Dexie {
   trades!: Table<Trade>;
   clips!: Table<Clip>;
+  tempMedia!: Table<TempMedia>;
   settings!: Table<Setting>;
+  library!: Table<LibraryEntry>;
   checklist!: Table<ChecklistItem>;
 
   constructor() {
@@ -158,6 +192,34 @@ export class TradeJournalDB extends Dexie {
       if (migrated.length > 0) {
         await settingsTable.bulkAdd(migrated);
       }
+    });
+
+    this.version(5).stores({
+      trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore, media_state, temp_media_key',
+      clips: 'id, tradeId, createdAt',
+      tempMedia: 'key, tradeId, createdAt',
+      settings: 'key',
+      checklist: '++id, order'
+    }).upgrade(async (tx) => {
+      const tradesTable = tx.table('trades');
+      const trades = await tradesTable.toArray();
+      const updates = trades
+        .filter((trade) => !trade.media_state)
+        .map((trade) =>
+          tradesTable.update(trade.id, {
+            media_state: trade.clipId ? 'library_raw' : 'none'
+          })
+        );
+      await Promise.all(updates);
+    });
+
+    this.version(6).stores({
+      trades: 'id, createdAt, date, instrument, setupTag, clipStatus, clipId, stopLossPrice, stopLossReason, confidenceScore, media_state, temp_media_key',
+      clips: 'id, tradeId, createdAt',
+      tempMedia: 'key, tradeId, createdAt',
+      settings: 'key',
+      library: 'id',
+      checklist: '++id, order'
     });
   }
 }

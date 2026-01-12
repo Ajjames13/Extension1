@@ -4,7 +4,11 @@ interface CalendarDayProps {
   day: number;
   pnl: number;
   tradesCount: number;
-  hasClip: boolean;
+  mediaCounts: {
+    temp: number;
+    export_ready: number;
+    expired: number;
+  };
   isToday: boolean;
   onClick: () => void;
 }
@@ -13,11 +17,16 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
   day, 
   pnl, 
   tradesCount, 
-  hasClip,
+  mediaCounts,
   isToday, 
   onClick 
 }) => {
   const pnlColor = pnl > 0 ? 'text-[var(--success-green)]' : pnl < 0 ? 'text-[var(--danger-red)]' : 'text-[var(--text-muted)]';
+  const badges: Array<{ label: string; count: number; tone: string }> = [
+    { label: 'TEMP', count: mediaCounts.temp, tone: 'text-[var(--text-secondary)] border-[var(--border-subtle)]' },
+    { label: 'EXPORT READY', count: mediaCounts.export_ready, tone: 'text-[var(--nav-blue)] border-[var(--nav-blue)]' },
+    { label: 'EXPIRED', count: mediaCounts.expired, tone: 'text-[var(--danger-red)] border-[var(--danger-red)]' }
+  ].filter((b) => b.count > 0);
   
   return (
     <div 
@@ -33,8 +42,17 @@ export const CalendarDay: React.FC<CalendarDayProps> = ({
         <span className={`text-xs font-mono-terminal ${isToday ? 'text-[var(--text-primary)] font-semibold' : 'text-[var(--text-muted)]'}`}>
           {day}
         </span>
-        {hasClip && (
-          <span className="w-2 h-2 rounded-full bg-[var(--nav-blue)]" />
+        {badges.length > 0 && (
+          <div className="flex gap-1">
+            {badges.map((badge) => (
+              <span
+                key={badge.label}
+                className={`text-[9px] px-1 py-[1px] border rounded-sm font-mono-terminal uppercase tracking-[0.08em] ${badge.tone}`}
+              >
+                {badge.label}
+              </span>
+            ))}
+          </div>
         )}
       </div>
 

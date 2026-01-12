@@ -39,18 +39,17 @@ export class VideoProcessor {
     await this.ffmpeg.writeFile(inputName, await fetchFile(blob));
 
     // 2. Build Filter Complex
-    // Trim logic + Speed logic + Crop logic (based on preset)
-    let filters = `[0:v]trim=start=${trimStart}:end=${trimEnd},setpts=${1/speed}*PTS[v]`;
-    
+    const safeSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
+    let filters = `[0:v]trim=start=${trimStart}:end=${trimEnd},setpts=${1 / safeSpeed}*PTS`;
+
     // Presets (Simple cropping for MVP)
     if (preset === '9:16') {
-      // Crop center to 9:16 (Phone Vertical)
-      filters += `;[v]crop=ih*(9/16):ih[out]`; 
+      filters += `,crop=ih*(9/16):ih`;
     } else if (preset === '4:5') {
-       filters += `;[v]crop=ih*(4/5):ih[out]`;
-    } else {
-       filters += `[out]`; // 16:9 Default (Pass through)
+      filters += `,crop=ih*(4/5):ih`;
     }
+
+    filters += `[out]`;
 
     // 3. Run Command
     this.ffmpeg.on('progress', ({ progress }) => onProgress(progress));

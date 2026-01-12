@@ -13,10 +13,22 @@ import {
   getPopupPreferences,
   savePopupPreferences
 } from "../../storage/popupPreferencesStore";
+import { getLibraryEntry, requestLibraryEntry } from "../../storage/libraryStore";
 import "./SettingsPage.css";
 
 const createId = () =>
   `question-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+const CAPTION_FIELDS = [
+  { key: "instrument", label: "Instrument" },
+  { key: "setupTag", label: "Setup Tag" },
+  { key: "sessionLabel", label: "Session" },
+  { key: "side", label: "Side" },
+  { key: "confidenceScore", label: "Confidence" },
+  { key: "notes", label: "Notes" },
+  { key: "pnl", label: "PnL" },
+  { key: "winLoss", label: "Outcome" }
+];
 
 export const SettingsPage = () => {
   const [questions, setQuestions] = useState<ReflectionQuestion[]>([]);
@@ -30,8 +42,30 @@ export const SettingsPage = () => {
     DEFAULT_POPUP_PREFERENCES
   );
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null);
+  const [libraryStatus, setLibraryStatus] = useState<
+    "checking" | "missing" | "needs_permission" | "ready"
+  >("checking");
+  const [libraryName, setLibraryName] = useState<string | null>(null);
+  const [cacheSummary, setCacheSummary] = useState({ count: 0, sizeBytes: 0 });
+  const [isClearingCache, setIsClearingCache] = useState(false);
 
   const indexedDbVersion = useMemo(() => db.verno, []);
+
+  const loadStorageStatus = async () => {
+    const entry = await getLibraryEntry();
+    if (!entry) {
+      setLibraryStatus("missing");
+      setLibraryName(null);
+    } else {
+      const permission = await entry.handle.queryPermission({ mode: "readwrite" });
+      setLibraryStatus(permission === "granted" ? "ready" : "needs_permission");
+      setLibraryName(entry.name || "Library");
+    }
+
+    const all = await db.tempMedia.toArray();
+    const sizeBytes = all.reduce((sum, item) => sum + (item.sizeBytes || 0), 0);
+    setCacheSummary({ count: all.length, sizeBytes });
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -47,6 +81,9 @@ export const SettingsPage = () => {
         setChecklistBlocking(blockingSetting?.value === "true");
         setPopupPreferences(popupPrefs);
         setUserSettings(settings);
+      }
+      if (isMounted) {
+        await loadStorageStatus();
       }
     };
 
@@ -144,6 +181,54 @@ export const SettingsPage = () => {
     setUserSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
+  const toggleCaptionDefault = (key: string) => {
+    if (!userSettings) return;
+    const current = userSettings.defaultCaptionFields || [];
+    const next = current.includes(key)
+      ? current.filter((item) => item !== key)
+      : [...current, key];
+    updateUserSetting("defaultCaptionFields", next);
+  };
+
+  const handleReconnectLibrary = async () => {
+    setStatusMessage(null);
+    try {
+      const entry = await requestLibraryEntry();
+      if (!entry) {
+        setStatusMessage("Library selection canceled.");
+        return;
+      }
+      await loadStorageStatus();
+      setStatusMessage(`Library connected: ${entry.name}`);
+    } catch {
+      setStatusMessage("Unable to connect library.");
+    }
+  };
+
+  const handleClearCache = async () => {
+    const confirmed = window.confirm(
+      "This clears TEMP media cache. TEMP media may be lost. Continue?"
+    );
+    if (!confirmed) return;
+    setIsClearingCache(true);
+    setStatusMessage(null);
+    try {
+      await db.tempMedia.clear();
+      const tempTrades = await db.trades.where("media_state").equals("temp").toArray();
+      await Promise.all(
+        tempTrades.map((trade) =>
+          db.trades.update(trade.id, { media_state: "expired", temp_media_key: undefined })
+        )
+      );
+      await loadStorageStatus();
+      setStatusMessage("TEMP cache cleared.");
+    } catch {
+      setStatusMessage("Unable to clear TEMP cache.");
+    } finally {
+      setIsClearingCache(false);
+    }
+  };
+
   const handleClearData = async () => {
     const confirmed = window.confirm(
       "This will permanently delete all local data. Continue?"
@@ -231,87 +316,150 @@ export const SettingsPage = () => {
       </div>
 
       {userSettings && (
-        <div className="settings-page__section">
-          <h3>Recorder defaults</h3>
-          <div className="settings-page__row">
-            <div className="settings-page__field">
-              <label>Trim start (ms)</label>
+        <>
+          <details className="settings-page__section">
+            <summary>Export defaults</summary>
+            <div className="settings-page__row">
+              <div className="settings-page__field">
+                <label>Final Video Length (sec)</label>
+                <input
+                  type="number"
+                  value={userSettings.defaultTargetDurationSec}
+                  onChange={(event) =>
+                    updateUserSetting("defaultTargetDurationSec", Number(event.target.value) || 0)
+                  }
+                />
+              </div>
+              <div className="settings-page__field">
+                <label>Aspect ratio preset</label>
+                <select
+                  value={userSettings.lastExportPreset}
+                  onChange={(event) =>
+                    updateUserSetting(
+                      "lastExportPreset",
+                      event.target.value as UserSettings["lastExportPreset"]
+                    )
+                  }
+                >
+                  <option value="9:16">9:16</option>
+                  <option value="16:9">16:9</option>
+                  <option value="4:5">4:5</option>
+                </select>
+              </div>
+            </div>
+            <label className="settings-page__toggle">
               <input
-                type="number"
-                value={userSettings.defaultTrimStartMs}
+                type="checkbox"
+                checked={userSettings.autoBlurUrlBar}
                 onChange={(event) =>
-                  updateUserSetting("defaultTrimStartMs", Number(event.target.value) || 0)
+                  updateUserSetting("autoBlurUrlBar", event.target.checked)
                 }
               />
-            </div>
-            <div className="settings-page__field">
-              <label>Trim end (ms)</label>
+              Auto blur URL bar
+            </label>
+            <label className="settings-page__toggle">
               <input
-                type="number"
-                value={userSettings.defaultTrimEndMs}
+                type="checkbox"
+                checked={userSettings.autoBlurTaskbar}
                 onChange={(event) =>
-                  updateUserSetting("defaultTrimEndMs", Number(event.target.value) || 0)
+                  updateUserSetting("autoBlurTaskbar", event.target.checked)
                 }
               />
+              Auto blur taskbar
+            </label>
+          </details>
+
+          <details className="settings-page__section">
+            <summary>Captions defaults</summary>
+            <div className="settings-page__row">
+              <div className="settings-page__field">
+                <label>Default caption fields</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {CAPTION_FIELDS.map((field) => (
+                    <label key={field.key} className="settings-page__toggle">
+                      <input
+                        type="checkbox"
+                        checked={userSettings.defaultCaptionFields?.includes(field.key)}
+                        onChange={() => toggleCaptionDefault(field.key)}
+                      />
+                      {field.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
             </div>
-            <div className="settings-page__field">
-              <label>Target duration (sec)</label>
-              <input
-                type="number"
-                value={userSettings.defaultTargetDurationSec}
-                onChange={(event) =>
-                  updateUserSetting("defaultTargetDurationSec", Number(event.target.value) || 0)
-                }
-              />
+          </details>
+
+          <details className="settings-page__section">
+            <summary>Storage status</summary>
+            <div className="settings-page__row">
+              <div className="settings-page__field">
+                <label>Library</label>
+                <div className="text-sm">
+                  {libraryStatus === "ready"
+                    ? `Connected (${libraryName || "Library"})`
+                    : libraryStatus === "needs_permission"
+                      ? "Permission required"
+                      : libraryStatus === "missing"
+                        ? "Not set (export required to set)"
+                        : "Checking..."}
+                </div>
+              </div>
+              <div className="settings-page__field">
+                <label>TEMP cache</label>
+                <div className="text-sm">
+                  {cacheSummary.count} items · {(cacheSummary.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                </div>
+              </div>
             </div>
-          </div>
-          <label className="settings-page__toggle">
-            <input
-              type="checkbox"
-              checked={userSettings.autoBlurUrlBar}
-              onChange={(event) =>
-                updateUserSetting("autoBlurUrlBar", event.target.checked)
-              }
-            />
-            Auto blur URL bar
-          </label>
-          <label className="settings-page__toggle">
-            <input
-              type="checkbox"
-              checked={userSettings.autoBlurTaskbar}
-              onChange={(event) =>
-                updateUserSetting("autoBlurTaskbar", event.target.checked)
-              }
-            />
-            Auto blur taskbar
-          </label>
-          <div className="settings-page__row">
-            <div className="settings-page__field">
-              <label>Export preset</label>
-              <select
-                value={userSettings.lastExportPreset}
-                onChange={(event) =>
-                  updateUserSetting(
-                    "lastExportPreset",
-                    event.target.value as UserSettings["lastExportPreset"]
-                  )
-                }
+            <div className="settings-page__row">
+              <button type="button" onClick={handleReconnectLibrary}>
+                Reconnect library
+              </button>
+              <button
+                type="button"
+                onClick={handleClearCache}
+                disabled={isClearingCache}
               >
-                <option value="9:16">9:16</option>
-                <option value="16:9">16:9</option>
-                <option value="4:5">4:5</option>
-              </select>
+                {isClearingCache ? "Clearing..." : "Clear TEMP cache"}
+              </button>
             </div>
-            <div className="settings-page__field">
-              <label>Theme</label>
-              <input
-                type="text"
-                value={userSettings.themeColor}
-                onChange={(event) => updateUserSetting("themeColor", event.target.value)}
-              />
+          </details>
+
+          <details className="settings-page__section">
+            <summary>Recorder defaults</summary>
+            <div className="settings-page__row">
+              <div className="settings-page__field">
+                <label>Trim start (ms)</label>
+                <input
+                  type="number"
+                  value={userSettings.defaultTrimStartMs}
+                  onChange={(event) =>
+                    updateUserSetting("defaultTrimStartMs", Number(event.target.value) || 0)
+                  }
+                />
+              </div>
+              <div className="settings-page__field">
+                <label>Trim end (ms)</label>
+                <input
+                  type="number"
+                  value={userSettings.defaultTrimEndMs}
+                  onChange={(event) =>
+                    updateUserSetting("defaultTrimEndMs", Number(event.target.value) || 0)
+                  }
+                />
+              </div>
+              <div className="settings-page__field">
+                <label>Theme</label>
+                <input
+                  type="text"
+                  value={userSettings.themeColor}
+                  onChange={(event) => updateUserSetting("themeColor", event.target.value)}
+                />
+              </div>
             </div>
-          </div>
-        </div>
+          </details>
+        </>
       )}
 
       <div className="settings-page__section">

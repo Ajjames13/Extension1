@@ -6,14 +6,24 @@ import { TerminalInput } from '../ui/TerminalInput';
 
 interface ChecklistEditorProps {
   allowEdit?: boolean;
+  selectedIds?: Set<number>;
+  onSelectionChange?: (selected: Set<number>) => void;
+  onReadyChange?: (ready: boolean) => void;
 }
 
-export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = true }) => {
+export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
+  allowEdit = true,
+  selectedIds: selectedIdsProp,
+  onSelectionChange,
+  onReadyChange
+}) => {
   // 1. Data: Fetch all checklist items, sorted by order
   const items = useLiveQuery(() => db.checklist.orderBy('order').toArray());
 
   // 2. State: Local selection for the current trade session
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [internalSelectedIds, setInternalSelectedIds] = useState<Set<number>>(new Set());
+  const selectedIds = selectedIdsProp ?? internalSelectedIds;
+  const setSelectedIds = onSelectionChange ?? setInternalSelectedIds;
   
   // 3. State: Edit Mode toggles the management UI
   const [isEditMode, setIsEditMode] = useState(false);
@@ -61,6 +71,16 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({ allowEdit = tr
   };
 
   const allSelected = items && items.length > 0 && items.every(i => i.id && selectedIds.has(i.id));
+
+  useEffect(() => {
+    if (!items || items.length === 0) {
+      onReadyChange?.(false);
+      return;
+    }
+    const requiredIds = items.filter((item) => item.isActive !== false && item.id).map((item) => item.id as number);
+    const ready = requiredIds.length > 0 && requiredIds.every((id) => selectedIds.has(id));
+    onReadyChange?.(ready);
+  }, [items, onReadyChange, selectedIds]);
 
   return (
     <div className="flex flex-col gap-4 p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">

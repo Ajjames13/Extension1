@@ -1,6 +1,6 @@
-chrome.runtime.onMessage.addListener(e=>{e.type==="SHOW_COUNTDOWN"&&d()});function d(){const e=document.createElement("div");e.id="trader-terminal-overlay",e.innerHTML=`
+let n=null,e=null;chrome.runtime.onMessage.addListener(t=>{t.type==="SHOW_COUNTDOWN"&&d(),t.type==="HIDE_COUNTDOWN"&&l()});function d(){l(),e=document.createElement("div"),e.id="trader-terminal-overlay",e.innerHTML=`
     <div class="tt-count-wrap">
-      <div class="tt-label">EXECUTION IMMINENT</div>
+      <div class="tt-label">ARMING</div>
       <div id="tt-timer">5</div>
     </div>
-  `,document.body.appendChild(e);let t=5;const i=setInterval(()=>{t--;const n=document.getElementById("tt-timer");n&&(n.innerText=t.toString(),t<=3&&(n.style.color="#ef4444")),t<=0&&(clearInterval(i),e.remove())},1e3)}
+  `,document.body.appendChild(e);let t=5;n=window.setInterval(()=>{t--;const i=document.getElementById("tt-timer");i&&(i.innerText=t.toString()),t<=0&&l()},1e3)}function l(){n!==null&&(clearInterval(n),n=null),e&&(e.remove(),e=null)}
