@@ -31,6 +31,12 @@ const logRecorder = (event: string, detail?: Record<string, unknown>) => {
   console.log('[RECORDER]', JSON.stringify({ event, detail, at: new Date().toISOString() }));
 };
 
+const safeSendTabMessage = (tabId: number, message: Record<string, unknown>) => {
+  chrome.tabs.sendMessage(tabId, message, () => {
+    void chrome.runtime.lastError;
+  });
+};
+
 function setRecorderState(nextState: RecorderState) {
   const tradeIdForEvent = activeTradeId;
   currentState = nextState;
@@ -211,7 +217,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
       }
 
       pendingStreamId = msg.streamId as string;
-      chrome.tabs.sendMessage(msg.tabId, { type: 'SHOW_COUNTDOWN' });
+      safeSendTabMessage(msg.tabId, { type: 'SHOW_COUNTDOWN' });
       logRecorder('arming', { tradeId: msg.tradeId, tabId: msg.tabId });
 
       armingTimeout = setTimeout(() => {
@@ -248,7 +254,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: any) 
         setRecorderState('IDLE');
         chrome.runtime.sendMessage({ type: 'RECORDING_STATUS', state: 'IDLE' });
         if (tabId) {
-          chrome.tabs.sendMessage(tabId, { type: 'HIDE_COUNTDOWN' });
+          safeSendTabMessage(tabId, { type: 'HIDE_COUNTDOWN' });
         }
         return;
       }

@@ -1,5 +1,4 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { toBlobURL } from '@ffmpeg/util';
 
 type ReadFileResult = Awaited<ReturnType<FFmpeg['readFile']>>;
 
@@ -14,12 +13,17 @@ export class VideoProcessor {
   async load() {
     if (this.loaded) return;
 
-    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
-    
-    // Load WASM from CDN to avoid complex bundling in Extension for now
+    const runtimeBase =
+      typeof chrome !== 'undefined' && chrome?.runtime?.getURL
+        ? chrome.runtime.getURL('ffmpeg')
+        : '/ffmpeg';
+    const baseURL = runtimeBase.replace(/\/$/, '');
+
+    // Load packaged core/wasm to comply with extension CSP.
     await this.ffmpeg.load({
-      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+      coreURL: `${baseURL}/ffmpeg-core.js`,
+      wasmURL: `${baseURL}/ffmpeg-core.wasm`,
+      classWorkerURL: `${baseURL}/ffmpeg-worker.js`
     });
     
     this.loaded = true;
@@ -28,12 +32,12 @@ export class VideoProcessor {
 
   async processClip(
     blob: Blob, 
-    options: { trimStart: number; trimEnd: number; speed: number; preset: string },
+    options: { trimStart: number; trimEnd: number; speed: number; preset: string; expectedDurationSec?: number },
     onProgress: (progress: number) => void
   ): Promise<Blob> {
     if (!this.loaded) await this.load();
 
-    const { trimStart, trimEnd, speed, preset } = options;
+    const { trimStart, trimEnd, speed, preset, expectedDurationSec } = options;
     const inputName = 'input.webm';
     const outputName = 'output.mp4';
 
@@ -54,16 +58,37 @@ export class VideoProcessor {
     filters += `[out]`;
 
     // 3. Run Command
-    this.ffmpeg.on('progress', ({ progress }) => onProgress(progress));
-    
-    await this.ffmpeg.exec([
-      '-i', inputName,
-      '-filter_complex', filters,
-      '-map', '[out]',
-      '-c:v', 'libx264', // H.264 is safest for social
-      '-preset', 'ultrafast', // Speed over compression size
-      outputName
-    ]);
+    const handleProgress = ({ progress, time }: { progress: number; time: number }) => {
+      let ratio = progress;
+      if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+        const expectedUs =
+          Number.isFinite(expectedDurationSec) && expectedDurationSec > 0
+            ? expectedDurationSec * 1_000_000
+            : NaN;
+        if (Number.isFinite(time) && Number.isFinite(expectedUs) && expectedUs > 0) {
+          ratio = time / expectedUs;
+        }
+      }
+      if (!Number.isFinite(ratio)) return;
+      const clamped = Math.min(1, Math.max(0, ratio));
+      onProgress(clamped);
+    };
+
+    this.ffmpeg.on('progress', handleProgress);
+
+    try {
+      await this.ffmpeg.exec([
+        '-i', inputName,
+        '-filter_complex', filters,
+        '-map', '[out]',
+        '-c:v', 'libx264', // H.264 is safest for social
+        '-preset', 'veryfast',
+        '-crf', '28',
+        outputName
+      ]);
+    } finally {
+      this.ffmpeg.off('progress', handleProgress);
+    }
 
     // 4. Read Result
     const data = await this.ffmpeg.readFile(outputName);
