@@ -3,16 +3,15 @@ import type { LibraryEntry } from '../../storage/db';
 import { db, Trade } from '../../storage/db';
 import { settingsStore } from '../../storage/settingsStore';
 import {
-  ensureLibraryEntry,
   getLibraryEntry,
   getLibraryPermissionState,
   isFileSystemAccessSupported,
   requestLibraryEntry,
   requestLibraryPermissionState
 } from '../../storage/libraryStore';
-import { readLibraryFileBlob, writeLibraryBundle } from '../../storage/libraryWriter';
+import { readLibraryFileBlob } from '../../storage/libraryWriter';
 import { updateTradeRecord } from '../../storage/tradeStore';
-import { generateThumbnail, getVideoDuration } from '../../shared/mediaUtils';
+import { getVideoDuration } from '../../shared/mediaUtils';
 import { emitExportProgress, emitSyncError, subscribeTradeEvents } from '../../shared/tradeSync';
 import { videoProcessor } from '../../services/ffmpeg';
 import { TerminalButton } from '../ui/TerminalButton';
@@ -102,7 +101,6 @@ export const VideoEditor: React.FC = () => {
       isMounted = false;
     };
   }, []);
-
   useEffect(() => {
     let isMounted = true;
 
@@ -453,16 +451,16 @@ export const VideoEditor: React.FC = () => {
     }
   };
 
-    const validateTiming = () => {
-      const finalValue =
-        typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
-    if (!finalValue || finalValue <= 0) {
-      setFinalLengthError('Final Video Length is required.');
-      return false;
-    }
+  const validateTiming = () => {
+    const finalValue = resolveFinalLengthSec();
     if (trimmedDuration <= 0) {
       setFinalLengthError('Trim exceeds raw duration.');
       return false;
+    }
+    if (
+      !(typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0))
+    ) {
+      setFinalLengthSec(finalValue);
     }
     setFinalLengthError(null);
     return true;
@@ -483,25 +481,23 @@ export const VideoEditor: React.FC = () => {
     };
   };
 
-  const buildMetadata = (paths: Record<string, unknown>, exportProfile: Record<string, unknown>, state: string) => {
-    return {
-      tradeId: trade?.id,
-      createdAt: trade?.createdAt,
-      date: trade?.date,
-      instrument: trade?.instrument,
-      side: trade?.side,
-      setupTag: trade?.setupTag,
-      sessionLabel: trade?.sessionLabel,
-      confidenceScore: trade?.confidenceScore,
-      pnl: trade?.pnl,
-      winLoss: trade?.winLoss,
-      notes: trade?.notes,
-      captions_fields: captions,
-      export_profile: exportProfile,
-      library_paths: paths,
-      media_state: state,
-      updatedAt: new Date().toISOString()
-    };
+  const triggerExportDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  const resolveFinalLengthSec = () => {
+    const raw =
+      typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
+    if (raw > 0) return raw;
+    const fallback = Math.max(1, Math.round(trimmedDuration || sourceDuration || 1));
+    return fallback;
   };
 
   const handleExport = async () => {
@@ -509,57 +505,16 @@ export const VideoEditor: React.FC = () => {
 
     if (!validateTiming()) return;
 
-    if (!isFileSystemAccessSupported()) {
-      setLibraryStatus('unsupported');
-      setBanner({
-        level: 'error',
-        message: 'File System Access API unavailable. Export requires a supported desktop browser.'
-      });
-      return;
-    }
-
     setBanner(null);
     setExportStatus('PROCESSING');
     setProgress(0);
 
-      const finalValue =
-        typeof finalLengthSec === 'number' ? finalLengthSec : Number(finalLengthSec || 0);
+    const finalValue = resolveFinalLengthSec();
 
     try {
-      const entry = await ensureLibraryEntry();
-      if (!entry) {
-        setBanner({ level: 'warn', message: 'Library not set. Export canceled.' });
-        setExportStatus('IDLE');
-        return;
-      }
-
-      setLibraryEntry(entry);
-      setLibraryStatus('ready');
-
       const rawDuration = sourceDuration || (await getVideoDuration(sourceBlob));
       const exportProfile = buildExportProfile(rawDuration, finalValue);
       await updateTrade({ export_profile: exportProfile });
-
-      let libraryPaths = trade.library_paths ? { ...trade.library_paths } : {};
-
-      if (!libraryPaths.raw) {
-        const thumb = sourceThumb ?? (await generateThumbnail(sourceBlob));
-        const rawMeta = buildMetadata(libraryPaths, exportProfile, 'library_raw');
-        const rawPaths = await writeLibraryBundle({
-          entry,
-          trade,
-          rawBlob: sourceBlob,
-          thumbBlob: thumb,
-          metadata: rawMeta
-        });
-        libraryPaths = { ...libraryPaths, ...rawPaths };
-        await writeLibraryBundle({
-          entry,
-          trade,
-          metadata: buildMetadata(libraryPaths, exportProfile, 'library_raw')
-        });
-        await updateTrade({ library_paths: libraryPaths, media_state: 'library_raw' }, 'MEDIA_UPDATED');
-      }
 
       const trimStart = Math.max(0, trimStartSec);
       const trimEnd = Math.max(trimStart + 0.05, rawDuration - Math.max(0, trimEndSec));
@@ -567,42 +522,38 @@ export const VideoEditor: React.FC = () => {
 
       const exportBlob = await videoProcessor.processClip(
         sourceBlob,
-        { trimStart, trimEnd, speed, preset: exportPreset },
+        { trimStart, trimEnd, speed, preset: exportPreset, expectedDurationSec: finalValue },
         (prog) => {
-          const pct = Math.round(prog * 100);
+          const safeRatio = Number.isFinite(prog) ? Math.min(1, Math.max(0, prog)) : 0;
+          const pct = Math.round(safeRatio * 100);
           setProgress(pct);
           emitExportProgress(trade.id, pct, 'RENDER');
         }
       );
-
-      const exportMeta = buildMetadata(libraryPaths, exportProfile, 'export_ready');
-      const exportPaths = await writeLibraryBundle({
-        entry,
-        trade,
-        exportBlob,
-        metadata: exportMeta
-      });
-
-      libraryPaths = { ...libraryPaths, ...exportPaths };
-      await writeLibraryBundle({
-        entry,
-        trade,
-        metadata: buildMetadata(libraryPaths, exportProfile, 'export_ready')
-      });
-      await updateTrade({ library_paths: libraryPaths, media_state: 'export_ready' }, 'MEDIA_UPDATED');
+      await updateTrade({ media_state: 'export_ready' }, 'MEDIA_UPDATED');
 
       await settingsStore.updateSettings({
         lastExportPreset: exportPreset,
         defaultTargetDurationSec: finalValue
       });
 
+      const filename = `Trade_${trade.instrument || 'Trade'}_${exportPreset}.mp4`;
+      triggerExportDownload(exportBlob, filename);
+
       setExportStatus('DONE');
       setBanner({ level: 'success', message: 'Export complete.' });
       setExportPreviewUrl(URL.createObjectURL(exportBlob));
     } catch (error: any) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'string'
+            ? error
+            : 'Unknown error';
+      console.error('Export failed', error);
       setExportStatus('ERROR');
-      emitSyncError(trade.id, 'EXPORT_FAILED', error?.message || 'Unknown error');
-      setBanner({ level: 'error', message: `Export failed: ${error?.message || 'Unknown error'}` });
+      emitSyncError(trade.id, 'EXPORT_FAILED', message);
+      setBanner({ level: 'error', message: `Export failed: ${message}` });
     }
   };
 
@@ -634,17 +585,11 @@ export const VideoEditor: React.FC = () => {
     });
   };
 
+  const checklistComplete = trade?.checklist?.complete ?? false;
   const mediaBadge = sourceOrigin ? sourceOrigin.replace('_', ' ').toUpperCase() : 'UNKNOWN';
   const progressLabel = exportStatus === 'PROCESSING' ? `${progress}%` : exportStatus;
-  const checklistComplete = trade?.checklist?.complete ?? false;
-  const requiredFieldsReady = Boolean(trade?.instrument) && Boolean(trade?.setupTag) && Boolean(trade?.side);
-  const mediaState = trade?.media_state ?? 'none';
-  const canCommitExport =
-    requiredFieldsReady &&
-    checklistComplete &&
-    (mediaState === 'temp' || mediaState === 'library_raw') &&
-    exportStatus !== 'PROCESSING';
-  const commitLabel = trade?.commit_state === 'committed' ? 'EXPORT' : 'COMMIT + EXPORT';
+  const canCommitExport = Boolean(sourceBlob) && exportStatus !== 'PROCESSING';
+  const commitLabel = 'EXPORT';
 
   return (
     <div className="h-screen bg-[var(--bg-gunmetal)] text-[var(--text-primary)] p-4">
@@ -934,16 +879,6 @@ export const VideoEditor: React.FC = () => {
               >
                 {exportStatus === 'PROCESSING' ? 'EXPORTING...' : commitLabel}
               </TerminalButton>
-              {!checklistComplete && (
-                <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-                  Checklist must be complete to commit.
-                </div>
-              )}
-              {!requiredFieldsReady && (
-                <div className="text-[10px] font-mono-terminal text-[var(--text-muted)]">
-                  Instrument, direction, and setup are required.
-                </div>
-              )}
             </section>
           </div>
         </div>

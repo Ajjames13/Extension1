@@ -140,7 +140,9 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     if (!activeTempKey) {
       setClipPreviewUrl(null);
       onMediaStateChange?.('none');
-      return;
+      return () => {
+        isMounted = false;
+      };
     }
     db.tempMedia.get(activeTempKey).then((tempMedia) => {
       if (!isMounted) return;
@@ -149,11 +151,7 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         onMediaStateChange?.('expired');
         setStatusMsg('!! TEMP MEDIA EXPIRED');
         onBanner?.('warn', 'TEMP media missing. Export required to preserve in future.');
-        updateTradeRecord(
-          currentTradeId,
-          { media_state: 'expired' },
-          'MEDIA_UPDATED'
-        );
+        updateTradeRecord(currentTradeId, { media_state: 'expired' }, 'MEDIA_UPDATED');
         return;
       }
       const url = URL.createObjectURL(tempMedia.blob);
@@ -167,7 +165,7 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         return null;
       });
     };
-  }, [activeTempKey, currentTradeId, onMediaStateChange]);
+  }, [activeTempKey, currentTradeId, onMediaStateChange, onBanner]);
 
   useEffect(() => {
     const unsubscribe = subscribeTradeEvents((event) => {
@@ -175,6 +173,10 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
       if (event.tradeId !== currentTradeId) return;
       db.trades.get(currentTradeId).then((record) => {
         if (!record) return;
+        if (record.media_state === 'export_ready') {
+          resetTradeForm();
+          return;
+        }
         setInstrument(record.instrument || '');
         setSide(record.side || 'Long');
         setSetupTag(record.setupTag || '');
@@ -305,6 +307,91 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     scheduleDraftUpdate({ pnl: value === '' ? undefined : value });
   };
 
+  const resetTradeForm = (message?: string) => {
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    pendingDraftRef.current = {};
+    const nextId = crypto.randomUUID();
+    setCurrentTradeId(nextId);
+    setStartPending(false);
+    setActiveTempKey(null);
+    setClipPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setInstrument('');
+    setSide('Long');
+    setSetupTag('');
+    setSessionLabel('');
+    setEntryPrice('');
+    setStopPrice('');
+    setStopReason('');
+    setConfidence(5);
+    setExitPrice('');
+    setPnl('');
+    setWinLoss('');
+    setIsPnlManual(false);
+    setNotes('');
+    setStatusMsg(message || '');
+    onMediaStateChange?.('none');
+    if (message) {
+      setTimeout(() => setStatusMsg(''), 3000);
+    }
+  };
+
+  const createTradeShell = async (
+    tradeId: string,
+    snapshot: {
+      instrument: string;
+      setupTag: string;
+      sessionLabel: string;
+      side: 'Long' | 'Short';
+      stopPrice: number | '';
+      stopReason: string;
+      confidence: number;
+      notes: string;
+    }
+  ) => {
+    const existing = await db.trades.get(tradeId);
+    const shell: Partial<Trade> = {
+      clipStatus: 'recording',
+      side: snapshot.side,
+      confidenceScore: snapshot.confidence
+    };
+
+    if (!existing) {
+      const createdAt = Date.now();
+      shell.createdAt = createdAt;
+      shell.date = new Date(createdAt).toISOString().slice(0, 10);
+      if (!snapshot.instrument.trim()) {
+        shell.instrument = 'UNASSIGNED';
+      }
+    }
+
+    if (snapshot.instrument.trim()) {
+      shell.instrument = snapshot.instrument.toUpperCase();
+    }
+    if (snapshot.setupTag.trim()) {
+      shell.setupTag = snapshot.setupTag;
+    }
+    if (snapshot.sessionLabel.trim()) {
+      shell.sessionLabel = snapshot.sessionLabel;
+    }
+    if (snapshot.stopPrice !== '') {
+      shell.stopLossPrice = snapshot.stopPrice;
+    }
+    if (snapshot.stopReason.trim()) {
+      shell.stopLossReason = snapshot.stopReason;
+    }
+    if (snapshot.notes.trim()) {
+      shell.notes = snapshot.notes;
+    }
+
+    await updateTradeRecord(tradeId, shell);
+  };
+
   // 2. Toggle Recording
   const handleRecordToggle = async () => {
     const response = await fetchRecorderState();
@@ -315,6 +402,17 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
 
     if (effectiveState === 'IDLE' || effectiveState === 'TEMP_SAVED') {
       // Start
+      const tradeId = currentTradeId;
+      const snapshot = {
+        instrument,
+        setupTag,
+        sessionLabel,
+        side,
+        stopPrice,
+        stopReason,
+        confidence,
+        notes
+      };
       setStatusMsg('');
       setActiveTempKey(null);
       onMediaStateChange?.('none');
@@ -333,7 +431,8 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
           onBanner?.('error', 'Cannot record this tab. Open a normal http/https page.');
           return;
         }
-        chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (streamId: string) => {
+        const tabId = activeTab.id;
+        chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (streamId: string) => {
           const lastError = chrome.runtime.lastError;
           if (lastError) {
             setStartPending(false);
@@ -352,12 +451,23 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
           }
           setStartPending(false);
           setRecordingState('ARMING');
-          chrome.runtime.sendMessage({ 
-            type: 'CMD_START_TRADE', 
-            tradeId: currentTradeId,
-            streamId,
-            tabId: activeTab.id
-          });
+          if (!snapshot.instrument.trim()) {
+            setStatusMsg('>> RECORDING WITHOUT INSTRUMENT (FILL LATER)');
+          }
+          void (async () => {
+            try {
+              await createTradeShell(tradeId, snapshot);
+            } catch (error) {
+              console.error(error);
+              setStatusMsg('!! ERROR CREATING TRADE SHELL !!');
+            }
+            chrome.runtime.sendMessage({ 
+              type: 'CMD_START_TRADE', 
+              tradeId,
+              streamId,
+              tabId
+            });
+          })();
         });
       });
     } else if (effectiveState === 'ARMING' || effectiveState === 'RECORDING') {
@@ -397,14 +507,19 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
           : undefined);
       const hasOutcome =
         resolvedWinLoss !== undefined || resolvedPnl !== undefined || resolvedExit !== undefined;
+      const createdAt = existing?.createdAt ?? now;
+      const resolvedTempKey = activeTempKey ?? existing?.temp_media_key;
+      const resolvedMediaState = resolvedTempKey ? 'temp' : existing?.media_state ?? 'none';
+      const resolvedClipStatus = resolvedTempKey ? 'ready' : existing?.clipStatus ?? 'none';
       const newTrade: Trade = {
+        ...(existing ?? {}),
         id: currentTradeId, // Use the ID we tracked for recording
-        createdAt: now,
-        date: new Date(now).toISOString().slice(0, 10),
-        instrument: instrument ? instrument.toUpperCase() : '',
+        createdAt,
+        date: existing?.date ?? new Date(createdAt).toISOString().slice(0, 10),
+        instrument: instrument.trim() ? instrument.toUpperCase() : (existing?.instrument || ''),
         side,
-        setupTag: setupTag || 'Uncategorized',
-        sessionLabel: sessionLabel || 'General',
+        setupTag: setupTag || existing?.setupTag || 'Uncategorized',
+        sessionLabel: sessionLabel || existing?.sessionLabel || 'General',
         entryPrice: resolvedEntry,
         stopLossPrice: stopPrice === '' ? undefined : stopPrice,
         stopLossReason: stopReason || undefined,
@@ -416,39 +531,16 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
         committedAt: existing?.committedAt ?? now,
         outcomeUpdatedAt: hasOutcome ? now : existing?.outcomeUpdatedAt,
         commit_state: 'committed',
-        // Recorder linkage
-        clipId: undefined,
-        clipStatus: activeTempKey ? 'ready' : 'none',
-        media_state: activeTempKey ? 'temp' : 'none',
-        temp_media_key: activeTempKey || undefined
+        clipId: existing?.clipId,
+        clipStatus: resolvedClipStatus,
+        media_state: resolvedMediaState,
+        temp_media_key: resolvedTempKey || undefined
       };
 
       await saveTradeRecord(newTrade, 'TRADE_UPDATED');
       
       // Reset
-      const nextId = crypto.randomUUID();
-      setCurrentTradeId(nextId);
-      setActiveTempKey(null);
-      setClipPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
-      setInstrument('');
-      setSide('Long');
-      setSetupTag('');
-      setSessionLabel('');
-      setEntryPrice('');
-      setStopPrice('');
-      setStopReason('');
-      setConfidence(5);
-      setExitPrice('');
-      setPnl('');
-      setWinLoss('');
-      setIsPnlManual(false);
-      setNotes('');
-      setStatusMsg('>> EXECUTION LOGGED');
-      
-      setTimeout(() => setStatusMsg(''), 3000);
+      resetTradeForm('>> EXECUTION LOGGED');
     } catch (error) {
       console.error(error);
       setStatusMsg('!! ERROR SAVING TRADE !!');
@@ -697,6 +789,3 @@ export const TradeEntryForm: React.FC<TradeEntryFormProps> = ({
     </div>
   );
 };
-
-
-

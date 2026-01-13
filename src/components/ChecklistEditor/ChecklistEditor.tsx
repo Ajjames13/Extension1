@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../storage/db';
 import { TerminalButton } from '../ui/TerminalButton';
@@ -20,15 +20,57 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
   // 1. Data: Fetch all checklist items, sorted by order
   const items = useLiveQuery(() => db.checklist.orderBy('order').toArray());
 
+  const CHECKLIST_STATE_KEY = 'extension1_checklist_state';
+  const CHECKLIST_COMPLETE_KEY = 'extension1_checklist_date';
+
+  const getTodayString = () => new Date().toISOString().split('T')[0];
+
   // 2. State: Local selection for the current trade session
-  const [internalSelectedIds, setInternalSelectedIds] = useState<Set<number>>(new Set());
-  const selectedIds = selectedIdsProp ?? internalSelectedIds;
-  const setSelectedIds = onSelectionChange ?? setInternalSelectedIds;
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [isChecklistComplete, setIsChecklistComplete] = useState(false);
+  const effectiveSelectedIds = selectedIdsProp ?? selectedIds;
   
   // 3. State: Edit Mode toggles the management UI
   const [isEditMode, setIsEditMode] = useState(false);
   const [newItemText, setNewItemText] = useState('');
   const isEditing = allowEdit && isEditMode;
+  const requiredItems = useMemo(
+    () => items?.filter((item) => item.isActive !== false) ?? [],
+    [items]
+  );
+  const readyCount = useMemo(() => {
+    return requiredItems.reduce((count, item) => {
+      if (item.id && effectiveSelectedIds.has(item.id)) return count + 1;
+      return count;
+    }, 0);
+  }, [effectiveSelectedIds, requiredItems]);
+  const allSelected = requiredItems.length > 0 && readyCount === requiredItems.length;
+
+  const persistSelection = (next: Set<number>) => {
+    const today = getTodayString();
+    localStorage.setItem(
+      CHECKLIST_STATE_KEY,
+      JSON.stringify({ date: today, selectedIds: Array.from(next) })
+    );
+  };
+
+  const updateSelection = (next: Set<number>, shouldPersist = true) => {
+    if (selectedIdsProp === undefined) {
+      setSelectedIds(next);
+    }
+    onSelectionChange?.(next);
+    if (shouldPersist) {
+      persistSelection(next);
+    }
+  };
+
+  const isSameSelection = (next: Set<number>, current: Set<number>) => {
+    if (next.size !== current.size) return false;
+    for (const id of next) {
+      if (!current.has(id)) return false;
+    }
+    return true;
+  };
 
   // 4. Effect: Seed default data if empty (First use experience)
   useEffect(() => {
@@ -46,13 +88,61 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
     seedDefaults();
   }, []);
 
+  useEffect(() => {
+    const today = getTodayString();
+    const savedCompleteDate = localStorage.getItem(CHECKLIST_COMPLETE_KEY);
+    setIsChecklistComplete(savedCompleteDate === today);
+
+    const saved = localStorage.getItem(CHECKLIST_STATE_KEY);
+    if (!saved) return;
+    try {
+      const parsed = JSON.parse(saved) as { date: string; selectedIds: number[] };
+      if (parsed.date !== today) {
+        localStorage.removeItem(CHECKLIST_STATE_KEY);
+        return;
+      }
+      const next = new Set(parsed.selectedIds);
+      updateSelection(next, false);
+    } catch (error) {
+      console.warn('Unable to parse checklist state.', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedIdsProp) return;
+    persistSelection(selectedIdsProp);
+  }, [selectedIdsProp]);
+
+  useEffect(() => {
+    if (!items) return;
+    const validIds = new Set(items.map((item) => item.id).filter(Boolean) as number[]);
+    const next = new Set<number>();
+    effectiveSelectedIds.forEach((id) => {
+      if (validIds.has(id)) next.add(id);
+    });
+    if (isSameSelection(next, effectiveSelectedIds)) return;
+    updateSelection(next, true);
+  }, [items, effectiveSelectedIds]);
+
+  useEffect(() => {
+    if (!isChecklistComplete) return;
+    if (!allSelected) {
+      localStorage.removeItem(CHECKLIST_COMPLETE_KEY);
+      setIsChecklistComplete(false);
+    }
+  }, [allSelected, isChecklistComplete]);
+
+  useEffect(() => {
+    onReadyChange?.(allSelected);
+  }, [allSelected, onReadyChange]);
+
   // Handlers
   const toggleSelection = (id: number) => {
     if (isEditing) return; // Prevent toggling while editing
-    const next = new Set(selectedIds);
+    const next = new Set(effectiveSelectedIds);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setSelectedIds(next);
+    updateSelection(next, true);
   };
 
   const addItem = async () => {
@@ -70,17 +160,19 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
     await db.checklist.delete(id);
   };
 
-  const allSelected = items && items.length > 0 && items.every(i => i.id && selectedIds.has(i.id));
+  const handleMarkComplete = () => {
+    if (!allSelected) return;
+    const today = getTodayString();
+    localStorage.setItem(CHECKLIST_COMPLETE_KEY, today);
+    setIsChecklistComplete(true);
+  };
 
-  useEffect(() => {
-    if (!items || items.length === 0) {
-      onReadyChange?.(false);
-      return;
-    }
-    const requiredIds = items.filter((item) => item.isActive !== false && item.id).map((item) => item.id as number);
-    const ready = requiredIds.length > 0 && requiredIds.every((id) => selectedIds.has(id));
-    onReadyChange?.(ready);
-  }, [items, onReadyChange, selectedIds]);
+  const handleResetChecklist = () => {
+    localStorage.removeItem(CHECKLIST_COMPLETE_KEY);
+    localStorage.removeItem(CHECKLIST_STATE_KEY);
+    setIsChecklistComplete(false);
+    updateSelection(new Set(), false);
+  };
 
   return (
     <div className="flex flex-col gap-4 p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -92,7 +184,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
         <div className="flex gap-2 items-center">
           {!isEditing && (
              <span className="text-xs font-mono-terminal text-[var(--text-muted)]">
-               {selectedIds.size}/{items?.length || 0} READY
+               {readyCount}/{requiredItems.length || 0} READY
              </span>
           )}
           {allowEdit && (
@@ -113,7 +205,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
         {!isEditing && (
           <div className="grid grid-cols-2 gap-2">
             {items?.map((item) => {
-              const isSelected = item.id && selectedIds.has(item.id);
+              const isSelected = item.id && effectiveSelectedIds.has(item.id);
               return (
                 <button
                   key={item.id}
@@ -164,11 +256,28 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
       </div>
 
       {/* Footer: System Status */}
-      {!isEditing && allSelected && items && items.length > 0 && (
+      {!isEditMode && allSelected && items && items.length > 0 && (
         <div className="mt-1 text-center">
           <span className="text-xs font-mono-terminal text-[var(--text-secondary)] bg-[var(--bg-input)] px-2 py-1 border border-[var(--border-subtle)] uppercase tracking-[0.12em]">
              SYSTEM READY FOR EXECUTION 
           </span>
+          {!isChecklistComplete && (
+            <div className="mt-2">
+              <TerminalButton onClick={handleMarkComplete} size="sm">
+                Confirm Checklist Complete
+              </TerminalButton>
+            </div>
+          )}
+          {isChecklistComplete && (
+            <div className="mt-2 flex flex-col items-center gap-1">
+              <span className="text-[10px] font-mono-terminal text-[var(--text-muted)] uppercase tracking-[0.12em]">
+                Checklist Complete Today
+              </span>
+              <TerminalButton onClick={handleResetChecklist} size="sm" variant="ghost">
+                Reset Checklist
+              </TerminalButton>
+            </div>
+          )}
         </div>
       )}
     </div>
